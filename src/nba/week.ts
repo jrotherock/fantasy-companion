@@ -27,7 +27,8 @@ export function startingSeats(roster: Record<string, number>): string[] {
   return Object.entries(roster).flatMap(([slot, n]) => (isStartingSeat(slot) ? Array(n).fill(slot) : []))
 }
 
-const fits = (positions: string[], seat: string) => {
+/** Whether a player with these positions may sit in this seat. */
+export const fits = (positions: string[], seat: string) => {
   const a = ACCEPTS[seat]
   return a == null ? true : positions.some((p) => a.includes(p))
 }

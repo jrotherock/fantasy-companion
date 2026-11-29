@@ -8,7 +8,7 @@ import { rosterSpots, type Cat } from './value.js'
 import type { PlayerRanks } from './ranks.js'
 import { startingSeats } from './week.js'
 import { startSit, type StartSit } from './startsit.js'
-import { buildWeek, checkLineup, claimsFailedNow, Context, nextWeekOf, rosterIds, moveEffects, weekValue, type LineupCheck, type SeasonLeague, type Snapshot, type WeekView, type World } from './inseason.js'
+import { buildWeek, checkLineup, claimsFailedNow, Context, nextWeekOf, rosterIds, type LineupMove, moveEffects, weekValue, type LineupCheck, type SeasonLeague, type Snapshot, type WeekView, type World } from './inseason.js'
 import { addDays, addPlan, budgetOf, categoryPlan, pickupsAndPairs, type AddPlan, type Budget, type CategoryPlan, type IlReturn, type IlSwap, type PairMove, type Pickup, type WeekPlan } from './adds.js'
 import { leagueNews, type NewsItem, type StatusEvent } from './news.js'
 import { allPlay, marketFlags, playoffPlan, power, tradeIdeas, type AllPlay, type Market, type PlayoffPlan, type PowerRow, type TradeIdea } from './extras.js'
@@ -366,7 +366,7 @@ export function seasonTile(v: SeasonView, now: number): SeasonTile {
   // A start lost outright — an empty seat, or a starter with no game or ruled out — is worse than a weaker start.
   const lost = moves.filter(losesStart)
   const soonest = lost.map((m) => (m.by ? Date.parse(m.by) : Infinity)).reduce((a, b) => Math.min(a, b), Infinity)
-  const say = (m: (typeof moves)[number]) => `Start ${name(m.start)}${m.bench ? ` over ${name(m.bench)}` : ''} — ${m.why}${m.effect?.summary ? ` (${m.effect.summary})` : ''}`
+  const say = (m: (typeof moves)[number]) => `${moveWords(m, name)} — ${m.why}${m.effect?.summary ? ` (${m.effect.summary})` : ''}`
   if (lost.length && soonest - now < 3 * HOUR) {
     return { ...base, urgency: 'act', action: 'Set lineup', why: say(lost[0]), score }
   }
@@ -628,6 +628,15 @@ export function planWithPair(plan: AddPlan, v: Verdict, pair: PairMove): AddPlan
     }
   })
   return { ...plan, steps: [...steps, ...rest] }
+}
+
+/**
+ * A lineup move as Yahoo has to be told it: the seat he takes, anyone who moves along first, and who sits ("Start
+ * Gafford at C (move Jalen Smith C → Util) over Turner"). Only seats a player is eligible for.
+ */
+export function moveWords(m: LineupMove, name: (id: string | null) => string): string {
+  const shifts = (m.shifts ?? []).map((x) => `move ${name(x.id)} ${x.from} → ${x.to}`)
+  return `Start ${name(m.start)}${m.slot ? ` at ${m.slot}` : ''}${shifts.length ? ` (${shifts.join(', ')})` : ''}${m.bench ? ` over ${name(m.bench)}` : ''}`
 }
 
 /** "Mon, Nov 23". */

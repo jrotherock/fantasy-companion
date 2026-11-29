@@ -465,7 +465,7 @@ function Today({ v }: { v: SeasonView }) {
         {actions > 0 && (
           <ul className="nl-moves">
             {l.moves.map((m) => (
-              <li key={m.start}><b>Start {name(m.start)}</b>{m.bench && <> for <b>{name(m.bench)}</b></>}<span className="nl-why">{m.why}{m.by ? ` · by ${time(m.by)}` : ''}</span><MoveWhy e={m.effect} /></li>
+              <li key={m.start}><MoveLine m={m} name={name} /><span className="nl-why">{m.why}{m.by ? ` · by ${time(m.by)}` : ''}</span><MoveWhy e={m.effect} /></li>
             ))}
             {l.ilMoves.map((m) => (
               <li key={m.id}><b className="nl-amber">{m.action === 'to-il' ? `Move ${m.name} to IL` : `Take ${m.name} off IL`}</b><span className="nl-why">{m.why}</span></li>
@@ -483,6 +483,17 @@ function Today({ v }: { v: SeasonView }) {
         : <RosterGroup title={v.startsOn ? 'Your roster' : 'Next games'} rows={[...tonight, ...noGame]} preseason={!!v.startsOn} points={v.league.points} />}
       {hurt.length > 0 && <RosterGroup title="Out or on IL" rows={hurt} preseason={!!v.startsOn} points={v.league.points} />}
       <p className="nl-note">Yahoo locks each player at his game's tip. Once his game starts, each cell is what he has done, read from Yahoo about every ten minutes, shaded green where he is ahead of his projection and red where he is behind, deeper the further (part way through a game, against the share of it played so far). Before then, the italic numbers are his projection for tonight or his next game. "Games" is how many games his team plays in the matchup week from today on.</p>
+    </>
+  )
+}
+
+/** A lineup move as Yahoo needs it done: the seat he takes, who moves along first, and who sits. */
+function MoveLine({ m, name }: { m: NonNullable<SeasonView['lineup']>['moves'][number]; name: (id: string) => string }) {
+  return (
+    <>
+      <b>Start {name(m.start)}</b>{m.slot && <> at <b>{m.slot}</b></>}
+      {(m.shifts ?? []).length > 0 && <span className="nl-shift"> (first move {(m.shifts ?? []).map((x, i) => <span key={x.id}>{i ? ', then ' : ''}{name(x.id)} {x.from} → {x.to}</span>)})</span>}
+      {m.bench && <> for <b>{name(m.bench)}</b></>}
     </>
   )
 }
@@ -578,7 +589,7 @@ function Tomorrow({ v }: { v: SeasonView }) {
       <div className="nl-acth">Tomorrow, {dateWord(t.date)}: {t.moves.length} change{t.moves.length === 1 ? '' : 's'} to the lineup as set{lost ? <span className="nl-cost"> · {lost} start{lost === 1 ? '' : 's'} lost otherwise</span> : null}</div>
       <ul className="nl-moves">
         {t.moves.map((m) => (
-          <li key={m.start}><b>Start {name(m.start)}</b>{m.bench && <> for <b>{name(m.bench)}</b></>}<span className="nl-why">{m.why}{m.by ? ` · his game tips ${time(m.by)}` : ''}</span><MoveWhy e={m.effect} /></li>
+          <li key={m.start}><MoveLine m={m} name={name} /><span className="nl-why">{m.why}{m.by ? ` · his game tips ${time(m.by)}` : ''}</span><MoveWhy e={m.effect} /></li>
         ))}
       </ul>
       <div className="nl-acts nl-dim">Yahoo keeps a lineup for each day: set tomorrow's in Yahoo (pick the date) any time before each tip.</div>

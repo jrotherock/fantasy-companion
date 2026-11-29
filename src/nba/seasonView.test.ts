@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs'
 import { parseTransactions, type YPlayer } from '../server/yahooParse.js'
 import type { NbaPlayer, Game, YahooWeek } from './types.js'
 import type { Cat } from './value.js'
-import { buildSeasonView, claimsOf, DO, lineupWatchOf, LOOK, NOTIFY_PAIR_WINS, NOTIFY_WINS, pickupAlerts, seasonAlerts, seasonTile, verdictOf, type SeasonView } from './seasonView.js'
+import { buildSeasonView, claimsOf, DO, moveWords, lineupWatchOf, LOOK, NOTIFY_PAIR_WINS, NOTIFY_WINS, pickupAlerts, seasonAlerts, seasonTile, verdictOf, type SeasonView } from './seasonView.js'
 import { emptyBox, type NbaMatchup, type RosterDay, type TeamMeta } from './yahooSeason.js'
-import { claimsFailedOf, Context, rollWeek, yahooSeatsOf, rosterIds, sideOutlook, soFarOf, type Fixture, type SeasonLeague, type Snapshot, type Whatif, type World } from './inseason.js'
+import { checkLineup, claimsFailedOf, Context, rollWeek, yahooSeatsOf, rosterIds, sideOutlook, soFarOf, type Fixture, type SeasonLeague, type Snapshot, type Whatif, type World } from './inseason.js'
 import { addDays, IL_WEEK_SLACK, RISE_GAP, PAIR_MARGIN, shortlistForWeek, STREAM_KEEP_MIN, STREAM_SEASON_COST, UPGRADE_WINS, SPECIALISTS, specialists, starLine, WEEK_SEASON_COST, WHATIFS, whatifFor, scoreWeek, type PairMove } from './adds.js'
 import { daysFrom, startingSeats } from './week.js'
 import { categoryWeek, pointsWeek } from './matchup.js'
@@ -1213,6 +1213,42 @@ test("out of adds: the week says so, the season's move waits for the reset, noth
   assert.ok(n.plan && n.plan.moves.length > 0)
   for (const m of n.plan!.moves) { assert.ok(m.from >= '2026-11-23', m.name); assert.ok(v.players[m.add]?.name) }
   assert.ok(n.pickups.every((p) => p.kind !== 'stream'))
+})
+
+test('a lineup move only puts a player in a seat he is eligible for, moving a starter along first where it must (2026-11-29)', () => {
+  const date = '2026-11-18'
+  const playing = new Set(schedule.filter((g) => g.date === date).flatMap((g) => [g.home, g.away]))
+  const pick = (ok: (p: NbaPlayer) => boolean) => players.find((p) => p.projection && p.team && p.yahoo && ok(p))!
+  // O: a forward with no game tonight, at PF. Z: a big who plays tonight, at C, eligible at PF too. X: a centre who
+  // plays tonight, on the bench. X cannot sit at PF; Z can, so Z moves to PF and X takes C.
+  const O = pick((p) => !playing.has(p.team!))
+  const Z = pick((p) => playing.has(p.team!) && p.id !== O.id)
+  const X = pick((p) => playing.has(p.team!) && p.id !== Z.id && p.id !== O.id)
+  const row = (p: NbaPlayer, slot: string, eligible: string[]) => ({ ...ypl(p, slot), eligible, box: null })
+  const day = { team: meta('4', true), date, players: [row(O, 'PF', ['PF', 'SF']), row(Z, 'C', ['PF', 'C']), row(X, 'BN', ['C'])] }
+  const ctx = new Context(hoops, world(date))
+  const check = checkLineup(ctx, day as any, ['PF', 'C'], date)
+  assert.equal(check.moves.length, 1)
+  const m = check.moves[0]
+  assert.equal(m.start, X.id)
+  assert.equal(m.slot, 'C', 'the seat he can sit in')
+  assert.deepEqual(m.shifts, [{ id: Z.id, from: 'C', to: 'PF' }])
+  assert.equal(m.bench, O.id)
+  const name = (id: string | null) => (id === X.id ? 'X' : id === Z.id ? 'Z' : id === O.id ? 'O' : '')
+  assert.equal(moveWords(m, name), 'Start X at C (move Z C → PF) over O')
+  // Where the new starter fits the freed seat himself, nobody moves along.
+  const easy = { ...day, players: [row(O, 'PF', ['PF', 'SF']), row(Z, 'C', ['PF', 'C']), row(X, 'BN', ['PF', 'C'])] }
+  const m2 = checkLineup(ctx, easy as any, ['PF', 'C'], date).moves
+  assert.deepEqual(m2.map((x) => [x.start, x.slot, x.shifts, x.bench]), [[X.id, 'PF', [], O.id]])
+  // An open seat is filled by someone who fits it, and a starter staying put keeps his seat.
+  const open = { ...day, players: [row(Z, 'C', ['PF', 'C']), row(X, 'BN', ['C']), row(O, 'BN', ['PF'])] }
+  const m3 = checkLineup(ctx, open as any, ['PF', 'C'], date).moves
+  assert.deepEqual(m3.map((x) => [x.start, x.slot, x.shifts, x.bench, x.why]), [[X.id, 'C', [{ id: Z.id, from: 'C', to: 'PF' }], null, 'a seat is open']])
+  // A starter who stays keeps his own seat: with two seats of one name (Public's two C), the best-lineup search seats
+  // the newcomer in the first and would move the staying centre to the second for nothing.
+  const twin = { ...day, players: [row(Z, 'C', ['C']), row(O, 'C', ['C']), row(X, 'BN', ['C'])] }
+  const m4 = checkLineup(ctx, twin as any, ['C', 'C'], date).moves
+  assert.deepEqual(m4.map((x) => [x.start, x.slot, x.shifts, x.bench]), [[X.id, 'C', [], O.id]])
 })
 
 /** Today's lineup with the best of mine who plays today benched for the weakest bench player who also plays. */

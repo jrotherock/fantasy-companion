@@ -14,7 +14,7 @@ import { NameIndex } from './join.js'
 import { CATS, categoryZ, type Cat } from './value.js'
 import { rankPlayers, type PlayerRanks } from './ranks.js'
 import { addBox, emptyBox, type Box, type NbaMatchup, type RosterDay, type SeasonSettings, type Side, type TeamMeta } from './yahooSeason.js'
-import { daysFrom, projectWeek, seat, startingSeats, type GameOutlook, type Man, type WeekOutlook } from './week.js'
+import { daysFrom, fits, projectWeek, seat, startingSeats, type GameOutlook, type Man, type WeekOutlook } from './week.js'
 import { categoryWeek, pointsOf, pointsWeek, type PointsOdds, type SideOutlook, type WeekOdds, type Weights } from './matchup.js'
 import { againstTeam, allowedFrom, groupOf, OPP_STRENGTH, type Allowed } from './opponent.js'
 import { daysBetween, designation, HEALTHY_PLAY, perGameBox, playChance, withForm, type Designation, type GameLog } from './outlook.js'
@@ -499,7 +499,11 @@ export interface LineupRow {
 
 export interface LineupMove {
   start: string
-  /** The player to take out of the seat, where one has to be. */
+  /** The seat he takes: one he is eligible for. */
+  slot?: string
+  /** Starters who move along to make that seat free, in order: each from his seat to the next. */
+  shifts?: { id: string; from: string; to: string }[]
+  /** The player who ends on the bench for it, where one has to. */
   bench: string | null
   why: string
   /** When the move stops being possible: the tip of the game it is about. */
@@ -593,26 +597,59 @@ export function checkLineup(ctx: Context, day: RosterDay, seats: string[], date 
   // Who is worth a seat tonight: with the week to play for, what his line tonight does for it; else his season worth.
   const worthOf = (r: LineupRow) => (value ? value(r) : ctx.worth(r.id) * r.play)
   const worth = able.map((r) => worthOf(r) + 100 * r.play)
-  const best = new Set([...seat(able.map((r) => r.positions), worth, free).values()].map((i) => able[i].id))
+  // Who sits in which seat tonight: each of the free seats to one player who fits it (week.ts seat).
+  const seatOf = seat(able.map((r) => r.positions), worth, free)
+  const best = new Set([...seatOf.values()].map((i) => able[i].id))
   const startingNow = new Set(movable.filter((r) => isStarting(r.slot)).map((r) => r.id))
 
+  // The seats as they stand: each free seat to the movable starter in it (a seat of that name, first come).
+  const holder: (LineupRow | null)[] = free.map(() => null)
+  for (const r of movable.filter((x) => isStarting(x.slot))) {
+    const i = free.findIndex((sn, k) => sn === r.slot && !holder[k])
+    if (i >= 0) holder[i] = r
+  }
+  // Where each starter tonight sits; one who stays keeps his own seat where a swap allows it, so the moves are only
+  // the ones that have to be made.
+  const target: (LineupRow | null)[] = free.map((_, k) => (seatOf.has(k) ? able[seatOf.get(k)!] : null))
+  const fitsSeat = (r: LineupRow, k: number) => fits(r.positions, free[k])
+  for (let changed = true; changed;) {
+    changed = false
+    for (let k = 0; k < free.length; k++) {
+      const h = holder[k]
+      if (!h || target[k]?.id === h.id || !best.has(h.id)) continue
+      const j = target.findIndex((t) => t?.id === h.id)
+      const other = target[k]
+      if (j < 0 || (other && !fitsSeat(other, j))) continue
+      target[k] = h; target[j] = other; changed = true
+    }
+  }
+
+  // Each player new to the lineup: the seat he takes, the starters who shift along to make room, and who ends on the
+  // bench (2026-11-29: "it suggests me to start a player that doesn't qualify for an open roster position"; a centre
+  // was paired with a guard's seat).
   const moves: LineupMove[] = []
-  const toStart = able.filter((r) => best.has(r.id) && !startingNow.has(r.id))
-    .sort((a, b) => worthOf(b) - worthOf(a))
-  // Who comes out: starters who will not play first, then the weakest of the rest.
   const willPlay = (r: LineupRow) => !!r.game && r.play > 0
-  const outs = movable.filter((r) => startingNow.has(r.id) && !best.has(r.id))
-    .sort((a, b) => Number(willPlay(a)) - Number(willPlay(b)) || worthOf(a) - worthOf(b))
   let lostStarts = 0
-  toStart.forEach((r, i) => {
-    const out = outs[i] ?? null
+  for (let k = 0; k < free.length; k++) {
+    const r = target[k]
+    if (!r || startingNow.has(r.id)) continue
+    const shifts: NonNullable<LineupMove['shifts']> = []
+    let at = k, out: LineupRow | null = null
+    for (let guard = 0; guard < free.length; guard++) {
+      const h = holder[at]
+      if (!h) break
+      if (!best.has(h.id)) { out = h; break }
+      const to = target.findIndex((t) => t?.id === h.id)
+      shifts.push({ id: h.id, from: free[at], to: free[to] })
+      at = to
+    }
     if (!out || !willPlay(out)) lostStarts++
     const why = !out ? 'a seat is open'
       : !out.game ? `${out.name} has no game ${date === ctx.world.today ? 'today' : 'tomorrow'}`
       : out.play === 0 ? `${out.name} is ${out.status}`
       : `${r.name} is the better start today`
-    moves.push({ start: r.id, bench: out?.id ?? null, why, by: r.game?.tip ?? null })
-  })
+    moves.push({ start: r.id, slot: free[k], shifts, bench: out?.id ?? null, why, by: r.game?.tip ?? null })
+  }
   // The move that locks first comes first.
   moves.sort((a, b) => (a.by ?? '9').localeCompare(b.by ?? '9'))
   const playing = rows.filter((r) => r.slot !== 'IL' && r.slot !== 'IL+' && r.game && r.play > 0).length
