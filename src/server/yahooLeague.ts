@@ -155,6 +155,37 @@ export function squadsFor(
   return { mine, others: wide.squads.filter((s) => s.teamId !== me) }
 }
 
+/**
+ * Whether I have been cut from a guillotine league.
+ *
+ * Yahoo releases a chopped team's players to waivers, so the signal is my
+ * squad being empty while the others still hold theirs. It has to be read in
+ * that order: an empty squad on its own is equally what an unread league
+ * looks like, and calling that a chop would announce the end of a season on
+ * the strength of a failed request.
+ *
+ * `chopFor` cannot answer this. It filters the chopped out of the standings
+ * and then finds no row for me, so it returns the same null as a league the
+ * API has never touched — which left every screen unable to tell "you are
+ * out" from "we do not know yet", and advising a lineup for a roster that
+ * does not exist any more.
+ */
+export function choppedOut(
+  yahooLeagueId: string,
+): { week: number | null; at: number } | null {
+  const wide = forLeague(yahooLeagueId)
+  if (!wide?.guillotine || !wide.standings?.length || !wide.squads.length) return null
+  const me = wide.myTeamId
+  if (!me) return null
+  const mine = wide.squads.find((s) => s.teamId === me)
+  // A squad nobody read says nothing about whether I still hold a roster.
+  if (!mine || mine.players.length) return null
+  // And somebody else still holding one is what makes this a cut rather than
+  // a league-wide read that came back empty.
+  if (!wide.squads.some((sq) => sq.teamId !== me && sq.players.length)) return null
+  return { week: wide.current?.week ?? null, at: wide.partsAt?.squads ?? wide.at }
+}
+
 /** Where I stand against the chopping block this week. */
 export interface Chop {
   week: number | null

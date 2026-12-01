@@ -1565,6 +1565,19 @@ const server = createServer(async (req, res) => {
     )
     const close: Record<string, number> = {}
     for (const [id, c] of closeCallCount) if (c.n > 0) close[id] = c.n
+    /*
+     * A league you have been cut from carries no marks and no close calls.
+     * The rules pass runs off the roster Yahoo released and goes on finding
+     * a starter ruled out in it, so the home screen counted jobs to do for a
+     * team that no longer exists — and they were counted into the badge over
+     * every other league too.
+     */
+    for (const t of tiles) {
+      if (!t.chopped) continue
+      delete marks[t.id]
+      delete close[t.id]
+      closeCallCount.delete(t.id)
+    }
     foldMarks(tiles, marks, Object.fromEntries(closeCallCount))
     // Basketball's leagues ride along as their own tiles; a failure there never costs football its screen.
     let nba: unknown[] = []
@@ -3173,6 +3186,13 @@ const server = createServer(async (req, res) => {
         }
       })(),
       guillotine: l.feed === 'sleeper' ? null : yahooLeague.chopFor(String(l.leagueKey).split('.').pop() ?? ''),
+      /*
+       * Cut from a guillotine league: the one fact the page has to lead with,
+       * because everything under it is read from the roster Yahoo released on
+       * the way out and is advice about a team that is gone.
+       */
+      chopped: l.feed === 'sleeper' ? null
+        : yahooLeague.choppedOut(String(l.leagueKey).split('.').pop() ?? ''),
       /** A league found through the API that has not played its first week yet. */
       startsWeek: (l as any).startWeek != null && week < (l as any).startWeek ? (l as any).startWeek : null,
       needs: leagueNeeds(l, roster, waivers, {

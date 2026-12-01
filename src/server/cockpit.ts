@@ -9,7 +9,7 @@
 import { readFileSync, statSync, existsSync } from 'node:fs'
 import type { LeagueConfig, Player, PlayerId } from '../kernel/types.js'
 import { rosterFor } from './yahooRoster.js'
-import { chopFor, type Chop } from './yahooLeague.js'
+import { chopFor, choppedOut, type Chop } from './yahooLeague.js'
 import { weekGames, currentWeek } from './schedule.js'
 import { weeklyProjections, projFor } from './projections.js'
 import { brokenLineup } from './opponent.js'
@@ -97,6 +97,11 @@ export interface Tile {
   chop?: Chop | null
   /** A league that has not played its first week yet. */
   startsWeek?: number | null
+  /**
+   * Cut from a guillotine league. The season is over here and the card says
+   * so instead of going on reading a roster Yahoo has already released.
+   */
+  chopped?: { week: number | null } | null
 }
 
 const HOUR = 3600000
@@ -937,6 +942,7 @@ export async function buildTiles(
     let score: Tile['score'] = null
     let standing: Standing | null = null
     let chop: Chop | null = null
+    let chopped: { week: number | null } | null = null
     let startsWeek: number | null = null
 
     if (preDraft) {
@@ -1199,7 +1205,24 @@ export async function buildTiles(
        * lowest of the others. Only where the API has read the league; the
        * extension's capture carries no standings to work it out from.
        */
-      chop = preDraft || !cap ? null : chopFor(String(l.leagueKey).split('.').pop() ?? '')
+      /*
+       * Out of the league entirely, which outranks anything the roster still
+       * appears to say. The capture holds the squad as it was the day before
+       * the cut, so without this the card went on naming a starter who is
+       * out — advice about a team that no longer exists.
+       */
+      const cut = preDraft ? null : choppedOut(String(l.leagueKey).split('.').pop() ?? '')
+      if (cut) {
+        chopped = { week: cut.week }
+        urgency = 'quiet'
+        action = 'Chopped'
+        why = cut.week != null
+          ? `You were cut in week ${cut.week}. Yahoo has released the roster.`
+          : 'You were cut from this league. Yahoo has released the roster.'
+        score = null
+      }
+
+      chop = preDraft || !cap || cut ? null : chopFor(String(l.leagueKey).split('.').pop() ?? '')
       if (chop) {
         const danger = chop.place > chop.of - 3
         const where = `${ordinalOf(chop.place)} of ${chop.of}`
@@ -1280,6 +1303,7 @@ export async function buildTiles(
       score,
       standing,
       chop,
+      chopped,
       startsWeek,
     })
   }
@@ -1306,10 +1330,15 @@ const ascending = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1)
  * after all three does the order fall back to how the leagues were loaded.
  */
 export function tileOrder(
-  a: Pick<Tile, 'urgency' | 'draft' | 'score'>,
-  b: Pick<Tile, 'urgency' | 'draft' | 'score'>,
+  a: Pick<Tile, 'urgency' | 'draft' | 'score' | 'chopped'>,
+  b: Pick<Tile, 'urgency' | 'draft' | 'score' | 'chopped'>,
 ): number {
-  return RANK[a.urgency] - RANK[b.urgency] ||
+  /*
+   * A league you are out of sorts below every league you are still in,
+   * whatever its last urgency was. It is not a quiet week; it is finished.
+   */
+  return Number(!!a.chopped) - Number(!!b.chopped) ||
+    RANK[a.urgency] - RANK[b.urgency] ||
     ascending(a.score?.contest ?? Infinity, b.score?.contest ?? Infinity) ||
     ascending(a.draft?.inMs ?? Infinity, b.draft?.inMs ?? Infinity)
 }
@@ -1336,6 +1365,9 @@ export function foldMarks(
     // A tile already speaking for itself is left alone: its own reading of the
     // week is closer to the roster than a headline written for a notification.
     if (t.urgency !== 'quiet') continue
+    // Nor does a mark reopen a league you have been cut from. The rules pass
+    // reads the roster Yahoo released and finds a starter ruled out in it.
+    if (t.chopped) continue
     const m = marks[t.id]
     const c = closeCalls[t.id]
     if (m) {

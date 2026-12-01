@@ -459,6 +459,8 @@ interface Tile {
     lead: { name: string; got: number; due: number } | null
   } | null
   chop?: Chop | null
+  /** Cut from a guillotine league: the season is over here. */
+  chopped?: { week: number | null } | null
   startsWeek?: number | null
 }
 interface Why { note: string | null; headline: string | null; link: string | null }
@@ -589,6 +591,8 @@ interface Detail {
             teams: number; rounds: number; exact: boolean }[]
   /** A guillotine league's week, where the API has read it. */
   guillotine?: Chop | null
+  /** Cut from a guillotine league: when it happened, and the season is over. */
+  chopped?: { week: number | null; at: number } | null
   /** A league found through the API that has not played its first week. */
   startsWeek?: number | null
   /** Record against the draw, and against the whole league. Null until there are weeks. */
@@ -881,7 +885,13 @@ function LeagueCard({ t, onOpen, mark, close }: {
      * of them is actually broken. On the same scale as the pill, the two
      * cannot contradict each other and red is worth something again.
      */
-    <button className={`ck tap ${t.urgency}`} onClick={onOpen} style={leagueStyle(t.id)}>
+    /*
+     * A league you are out of is greyed rather than hidden: it still holds a
+     * season worth looking back at, and a card that vanished would read as
+     * the app having lost it.
+     */
+    <button className={`ck tap ${t.urgency}${t.chopped ? ' chopped' : ''}`}
+      onClick={onOpen} style={leagueStyle(t.id)}>
       <div className="ckhead">
         {/*
           * One mark, one shape, one place. A close call used to be a little
@@ -1239,6 +1249,23 @@ function League({ id, onBack }: { id: string; onBack: () => void }) {
         ) : undefined}
       />
 
+      {/*
+        * Out of the league. First thing on the page, because everything under
+        * it is read from the roster Yahoo released on the way out: the lineup,
+        * the projections and the advice are all a live account of a team that
+        * no longer exists, and the page gave no sign of it.
+        */}
+      {d.chopped && (
+        <div className="ckchopped">
+          <b>You were chopped{d.chopped.week != null ? ` in week ${d.chopped.week}` : ''}.</b>
+          <em>
+            Yahoo has released this roster to waivers. Everything below is the
+            squad as it stood on the way out — kept for the record, not as
+            advice.
+          </em>
+        </div>
+      )}
+
       {/* The row stays — lineup, worst bye and when this was last seen are
           facts worth having at a glance. Only designations leave it, because
           the callout above now says that, and saying it twice in two voices
@@ -1320,7 +1347,7 @@ function League({ id, onBack }: { id: string; onBack: () => void }) {
         * you had to notice. They are one question: is there anything to do
         * here? Asked once, at the top, in the only place a glance lands.
         */}
-      {!!d.needs?.length && (
+      {!d.chopped && !!d.needs?.length && (
         <div className={`ckneeds ${d.needs.some((n) => n.consequence >= 80) ? 'urgent' : ''}`}>
           <div className="ckneedsh">
             {d.needs.length === 1 ? 'One thing needs you' : `${d.needs.length} things need you`}
@@ -1362,7 +1389,9 @@ function League({ id, onBack }: { id: string; onBack: () => void }) {
           Gated on swaps alone, this hid every close call: a coin flip produces
           no swap by definition, so the one card written to explain it never
           mounted. */}
-      {d.roster?.advice &&
+      {/* No start/sit for a team that has been cut: there is no lineup left
+          to set, and the optimiser would happily rank the dead. */}
+      {!d.chopped && d.roster?.advice &&
         (d.roster.advice.swaps.length > 0 ||
           (d.roster.advice.closeCalls?.length ?? 0) > 0) && (
         <Advice advice={d.roster.advice} />

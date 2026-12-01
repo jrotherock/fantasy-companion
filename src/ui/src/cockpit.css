@@ -47,6 +47,20 @@
 .ck.blocked .ckwhy, .ck.quiet .ckwhy { color: var(--muted); }
 
 /*
+ * Cut from a guillotine league. Greyed rather than hidden — the season still
+ * happened — and it sorts to the bottom of the list on the server, so the
+ * only job here is to stop it competing for the eye with a league still
+ * being played. The name stays legible; everything that was a live reading
+ * of a week goes quiet.
+ */
+.ck.chopped { border-left-color: var(--dim); background: transparent; }
+.ck.chopped .cknm, .ck.chopped .ckfmt, .ck.chopped .ckwhy,
+.ck.chopped .ckrec, .ck.chopped .ckfresh { color: var(--dim); }
+.ck.chopped .ckpill { background: transparent; color: var(--dim); border: 1px solid var(--line); }
+.ck.chopped .cksport, .ck.chopped .ckchev { opacity: 0.45; }
+.ck.chopped:hover, .ck.chopped:focus-visible { border-color: var(--line); }
+
+/*
  * The chevron is pinned to the corner rather than flexed to the end of a row.
  * As a flex item it could be pushed onto its own line by a spacer, and the
  * mark belongs where the eye expects it.
@@ -1499,6 +1513,20 @@ a.ckswl:hover, a.ckswl:focus-visible {
 .cksporthead:first-of-type { margin-top: 0.4rem; padding-top: 0; border-top: 0; }
 
 /* A stopped clock, said once at the top rather than implied by every tile. */
+/*
+ * Chopped out of a guillotine league. Stated plainly and once, at the top of
+ * the page, in the colour the app uses for something that has gone against
+ * you rather than something that needs doing — there is nothing to do.
+ */
+.ckchopped {
+  display: flex; flex-direction: column; gap: 0.2rem;
+  margin: 0.6rem 0; padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line); border-left: 3px solid var(--red);
+  border-radius: 5px; background: var(--surface);
+}
+.ckchopped b { color: var(--red); font-weight: 600; }
+.ckchopped em { color: var(--muted); font-style: normal; font-size: 0.86rem; line-height: 1.35; }
+
 .ckstop {
   border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--line));
   background: color-mix(in srgb, var(--amber) 8%, transparent);
