@@ -105,9 +105,14 @@ export function budgetOf(snap: Snapshot, myTeamId: string, league: { adds: { per
   const season = seasonMax != null ? { used: usedSeason, max: seasonMax } : null
   const leftWeek = week ? Math.max(0, week.max - week.used) : Infinity
   const leftSeason = season ? Math.max(0, season.max - season.used) : Infinity
-  const pace = season && weeksLeft ? Math.max(0, leftSeason - RESERVE) / weeksLeft : null
+  // The season's adds paced by days, not matchups: a joined matchup (the NBA Cup's two weeks as one, 2026-12-04) is
+  // owed two weeks' share. `pace` is a seven-day week's.
+  const days = (w: [number, string, string]) => Math.round((Date.parse(w[2]) - Date.parse(w[1])) / 86_400_000) + 1
+  const restDays = (current ? snap.weeks.filter(([n]) => n >= current[0]) : snap.weeks).reduce((t, w) => t + days(w), 0)
+  const pace = season && restDays ? (Math.max(0, leftSeason - RESERVE) * 7) / restDays : null
+  const thisWeek = pace != null ? pace * (current ? days(current) : 7) / 7 : null
   // Streams this week: what the weekly cap leaves, held to the season's pace with a week's slack.
-  const forStreams = Math.max(0, Math.floor(Math.min(leftWeek, pace != null ? Math.max(pace * 1.5, Math.min(2, leftSeason - RESERVE)) : leftWeek)))
+  const forStreams = Math.max(0, Math.floor(Math.min(leftWeek, thisWeek != null ? Math.max(thisWeek * 1.5, Math.min(2, leftSeason - RESERVE)) : leftWeek)))
   const note = season
     ? `${leftSeason} of ${season.max} adds left for ${weeksLeft} week${weeksLeft === 1 ? '' : 's'} — about ${pace!.toFixed(1)} a week after keeping ${RESERVE} back`
     : week ? `${leftWeek} of ${week.max} adds left this week` : 'No add limit'

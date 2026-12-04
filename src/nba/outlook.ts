@@ -41,6 +41,34 @@ export function parseSleeperLogs(rows: any[]): GameLog[] {
     .map((r) => ({ id: String(r.player_id), date: String(r.date), team: r.team ?? null, min: n(r.stats.sp) / 60, box: boxFromSleeper(r.stats) }))
 }
 
+const DAY = 86_400_000
+const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10)
+const mondayOf = (d: string) => { const t = Date.parse(d + 'T12:00:00Z'); return isoDay(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY) }
+
+/**
+ * Sleeper's basketball weeks: Monday to Sunday, the first the opener's week, seven days each even where Yahoo joins
+ * two into one matchup (2026-12-04: the NBA Cup week, Yahoo's 7 ran Nov 30 – Dec 13; Sleeper's 7 and 8 split it, and
+ * Yahoo's 8 is Sleeper's 9). `opener` is the season's first day.
+ */
+export function sleeperWeek(opener: string, date: string): number {
+  return Math.floor((Date.parse(date + 'T12:00:00Z') - Date.parse(mondayOf(opener) + 'T12:00:00Z')) / (7 * DAY)) + 1
+}
+
+/**
+ * Which Sleeper weeks to read today: logs for every week from the first to this one, projections for this one and
+ * any later one the matchup still runs into (a joined matchup's second week).
+ */
+export function sleeperWeeksToRead(opener: string, today: string, matchupEnd: string): { logs: number[]; proj: number[] } {
+  const now = sleeperWeek(opener, today), last = Math.max(now, sleeperWeek(opener, matchupEnd))
+  return { logs: Array.from({ length: now }, (_, i) => i + 1), proj: Array.from({ length: last - now + 1 }, (_, i) => now + i) }
+}
+
+/** A Sleeper week's first and last day. */
+export function sleeperWeekDays(opener: string, week: number): { start: string; end: string } {
+  const t = Date.parse(mondayOf(opener) + 'T12:00:00Z') + (week - 1) * 7 * DAY
+  return { start: isoDay(t), end: isoDay(t + 6 * DAY) }
+}
+
 /** Sleeper's projections for each game of a week, keyed `id|date`. */
 export function parseSleeperDayProjections(rows: any[]): Map<string, { box: Box; min: number }> {
   const out = new Map<string, { box: Box; min: number }>()

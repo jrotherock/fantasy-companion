@@ -34,7 +34,7 @@ import type { Alert } from './alerts.js'
 import { handReturns, minuteWindows, setMinuteWindow, setReturn, injuryNotesNow, liveDrafts, neverIds, onPreferencesChange, seasonLeagues, seasonPlayers, seasonKeep, seasonPunts, setSeasonKeep, setSeasonPunts } from './nbaDraft.js'
 import { parseGameWeeks, parseLeagueRosters, parseNbaScoreboard, parsePlayers, parseRosterDay, parseSeasonSettings } from '../nba/yahooSeason.js'
 import { gameDay } from '../nba/sources.js'
-import { parseSleeperDayProjections, parseSleeperLogs, designation, type Designation, type GameLog } from '../nba/outlook.js'
+import { parseSleeperDayProjections, parseSleeperLogs, sleeperWeek, sleeperWeekDays, sleeperWeeksToRead, designation, type Designation, type GameLog } from '../nba/outlook.js'
 import { diffStatus, type StatusEvent } from '../nba/news.js'
 import { buildSeasonView, startSitView, losesStart, pickupAlerts, seasonAlerts, seasonTile, type SeasonTile, type SeasonView } from '../nba/seasonView.js'
 import { parseEspnScoreboard, type LiveGame } from '../nba/scores.js'
@@ -123,15 +123,22 @@ async function getJson(url: string): Promise<any> {
   return res.json()
 }
 
-/** Sleeper numbers its basketball weeks as Yahoo does: Monday to Sunday from the opener. */
+/**
+ * Sleeper's logs and daily projections, by Sleeper's own weeks (seven days, from the opener's Monday), not Yahoo's:
+ * Yahoo joins two weeks into one matchup for the NBA Cup, and its numbers run one behind Sleeper's after it
+ * (2026-12-04). Projections cover every Sleeper week the matchup in play still has.
+ */
 async function refreshSleeper(weeks: Snapshot['weeks'], today: string) {
-  const current = weekOf(weeks, today)?.[0]
-  if (current == null) return
+  const opener = [...weeks].map((w) => w[1]).sort()[0]
+  if (!opener || today < opener) return
+  const current = sleeperWeek(opener, today)
+  // The matchup's last day: a joined week runs into Sleeper's next.
+  const read = sleeperWeeksToRead(opener, today, weekOf(weeks, today)?.[2] ?? today)
   let changed = false
-  for (let w = 1; w <= current; w++) {
+  for (const w of read.logs) {
     const have = sleeper.logs[w]
     // A finished week never changes once it has been read after it ended.
-    const done = w < current && have && have.at > Date.parse(weeks.find(([n]) => n === w)![2] + 'T23:59:00-05:00') + 12 * HOUR
+    const done = w < current && have && have.at > Date.parse(sleeperWeekDays(opener, w).end + 'T23:59:00-05:00') + 12 * HOUR
     if (done) continue
     if (have && Date.now() - have.at < 30 * MIN) continue
     try {
@@ -139,10 +146,13 @@ async function refreshSleeper(weeks: Snapshot['weeks'], today: string) {
       changed = true
     } catch (e) { console.warn('nba season: sleeper logs', w, String(e)) }
   }
-  const p = sleeper.proj[current]
-  if (!p || Date.now() - p.at > 2 * HOUR) {
+  const want = read.proj
+  const stale = want.some((w) => !sleeper.proj[w] || Date.now() - sleeper.proj[w].at > 2 * HOUR)
+  if (stale) {
     try {
-      sleeper.proj = { [current]: { at: Date.now(), rows: [...parseSleeperDayProjections(await getJson(`https://api.sleeper.app/projections/nba/${SEASON}/${current}?season_type=regular`))] } }
+      const proj: SleeperCache['proj'] = {}
+      for (const w of want) proj[w] = { at: Date.now(), rows: [...parseSleeperDayProjections(await getJson(`https://api.sleeper.app/projections/nba/${SEASON}/${w}?season_type=regular`))] }
+      sleeper.proj = proj
       changed = true
     } catch (e) { console.warn('nba season: sleeper projections', String(e)) }
   }
