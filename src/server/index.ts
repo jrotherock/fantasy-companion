@@ -27,7 +27,7 @@ import * as yahooRoster from './yahooRoster.js'
 import * as yahooLeague from './yahooLeague.js'
 import * as yahooApi from './yahooApi.js'
 import * as yahooSync from './yahooSync.js'
-import { advise, slotsFor, COIN_FLIP } from './lineup.js'
+import { advise, slotsFor, worthThisWeek, COIN_FLIP } from './lineup.js'
 import { perfectWeek, record as startSitRecord } from './perfect.js'
 import { sweep, played, barFor, claimWeek, HORIZON, type LeagueNeed } from './sweep.js'
 import { pivotPlans } from './pivot.js'
@@ -2330,9 +2330,15 @@ const server = createServer(async (req, res) => {
           if (p.projected != null) counted++
         }
       }
+      /*
+       * The side's expectation, with those who cannot take the field counted
+       * at nought — see `worthThisWeek`. Summed raw, this read a lineup
+       * holding a ruled-out receiver and a ruled-out tight end as twenty-one
+       * points better than any week it could actually have.
+       */
       ;(roster as any).projectedTotal = roster.players
         .filter((p: any) => p.starter)
-        .reduce((a: number, p: any) => a + (p.projected ?? 0), 0)
+        .reduce((a: number, p: any) => a + worthThisWeek(p), 0)
       ;(roster as any).week = week
       ;(roster as any).projectionSource = yahooLeague ? 'Yahoo' : 'Sleeper'
       // How many are Yahoo's own, and how many were filled from Sleeper, so
@@ -2882,8 +2888,8 @@ const server = createServer(async (req, res) => {
         const mine = side(
           cap.players, { ...(cap.projected ?? {}), ...filled }, cap.starters, cap.live ?? {}, slotOf,
           (id) => mineFrom.get(id) ?? null)
-        const sum = (xs: { projected: number | null }[]) =>
-          xs.reduce((a, x) => a + (x.projected ?? 0), 0)
+        const sum = (xs: Parameters<typeof worthThisWeek>[0][]) =>
+          xs.reduce((a, x) => a + worthThisWeek(x), 0)
         /*
          * The opponent is a name and two numbers, not a lineup.
          *
@@ -3021,8 +3027,8 @@ const server = createServer(async (req, res) => {
         const underWay = (m.livePoints.mine ?? 0) > 0 || (m.livePoints.theirs ?? 0) > 0
         const mine = side(m.mine, slotOf)
         const theirs = side(m.theirs)
-        const sum = (xs: { projected: number | null }[]) =>
-          xs.reduce((a, x) => a + (x.projected ?? 0), 0)
+        const sum = (xs: Parameters<typeof worthThisWeek>[0][]) =>
+          xs.reduce((a, x) => a + worthThisWeek(x), 0)
         matchup = {
           week: m.week, opponent: m.opponent, live: m.livePoints,
           mine, theirs,

@@ -235,9 +235,35 @@ export const cannotPlay = (s: string | null | undefined) => !!s && CANNOT_PLAY.t
  * week his club does not play, and every rule here that used to ask only
  * about an injury has to ask about both.
  */
-export const idle = (c: Candidate) => cannotPlay(c.injuryStatus) || !!c.onBye
+export const idle = (
+  c: { injuryStatus?: string | null; onBye?: boolean | null },
+) => cannotPlay(c.injuryStatus) || !!c.onBye
 
 const value = (c: Candidate) => (idle(c) ? 0 : (c.projected ?? 0))
+
+/**
+ * What a man contributes to a side's projected total.
+ *
+ * The same rule as `value`, for the screens rather than the optimiser: a
+ * starter who cannot take the field is worth nought, and a total that counted
+ * him was describing a week that cannot happen. One lineup carrying a
+ * ruled-out receiver and a ruled-out tight end read as 104.8 against an
+ * opponent's 116.3 — eleven points down, worth a waiver bid — when the honest
+ * figure was 83.6 and thirty-three down, which is a different decision.
+ *
+ * Unlike `value` this asks whether his game is over, because the optimiser
+ * never has to. A designation outlives the game it was written for: a man
+ * ruled out who played on the Thursday and scored is settled, and zeroing him
+ * on the Friday would understate the week in the other direction. `value` is
+ * spared that question by `locked`, which keeps a finished player where he is
+ * either way.
+ */
+export const worthThisWeek = (p: {
+  projected?: number | null
+  injuryStatus?: string | null
+  onBye?: boolean | null
+  game?: 'pre' | 'playing' | 'done' | null
+}): number => (p.game !== 'done' && idle(p) ? 0 : p.projected ?? 0)
 
 /** Expand a league's slot counts into the individual slots of a lineup. */
 export function slotsFor(

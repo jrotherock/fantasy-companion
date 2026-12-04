@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { advise, bestLineup, slotsFor, type Candidate } from './lineup.js'
+import { advise, bestLineup, slotsFor, worthThisWeek, type Candidate } from './lineup.js'
 
 const STEWARD = slotsFor(
   { QB: 1, RB: 2, WR: 2, TE: 1, K: 1, DST: 1 },
@@ -571,4 +571,45 @@ test('nothing is displaced when the man preferred is already starting', () => {
   ])
   assert.equal(out.closeCalls[0].keep.name, 'Starter C')
   assert.equal(out.closeCalls[0].displaces, null)
+})
+
+/*
+ * What a side is projected to score, which is not the same sum the optimiser
+ * takes. See `worthThisWeek`.
+ */
+test('a starter who cannot take the field is worth nought to the total', () => {
+  /*
+   * The lineup that prompted this: a ruled-out receiver and a ruled-out tight
+   * end, counted at face value, read as 104.8 against an opponent's 116.3 —
+   * eleven down and worth a waiver bid. The honest figure was 83.6, which is
+   * thirty-three down and a different decision entirely.
+   */
+  assert.equal(worthThisWeek({ projected: 13.39, injuryStatus: 'Out', game: 'pre' }), 0)
+  // The words the capture stores, not Yahoo's codes: `designationOf` turns
+  // O into Out and IR-R into IR before any of this is read.
+  assert.equal(worthThisWeek({ projected: 7.81, injuryStatus: 'IR', game: 'pre' }), 0)
+  assert.equal(worthThisWeek({ projected: 8.66, injuryStatus: 'Doubtful', game: 'pre' }), 0)
+  // His club is away, which the roster already zeroes — but not every caller
+  // goes through it, so the rule holds here too.
+  assert.equal(worthThisWeek({ projected: 12.4, onBye: true, game: 'pre' }), 0)
+})
+
+test('questionable is still worth his projection', () => {
+  // Fifty-nine ranked players carry one in August; zeroing those would empty
+  // every total in the app.
+  assert.equal(worthThisWeek({ projected: 10.3, injuryStatus: 'Questionable', game: 'pre' }), 10.3)
+  assert.equal(worthThisWeek({ projected: 10.3, injuryStatus: null, game: 'pre' }), 10.3)
+  assert.equal(worthThisWeek({ projected: null, injuryStatus: null, game: 'pre' }), 0)
+})
+
+test('a designation outlives its game, and a finished man keeps his number', () => {
+  /*
+   * The error in the other direction. A receiver carrying a stale ruling
+   * played on the Thursday and scored; zeroing him on the Friday would
+   * understate the week just as badly as counting him had overstated it. The
+   * optimiser never has to ask this — `locked` settles a finished player
+   * either way — so only the total does.
+   */
+  assert.equal(worthThisWeek({ projected: 11.2, injuryStatus: 'Out', game: 'done' }), 11.2)
+  assert.equal(worthThisWeek({ projected: 11.2, injuryStatus: 'Out', game: 'playing' }), 0)
 })
