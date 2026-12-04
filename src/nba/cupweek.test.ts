@@ -48,3 +48,14 @@ test("a season's adds are paced by days: the joined matchup gets two weeks' shar
   // A plain week after it: 72 over 91 days, 5.5 a week, 8 to stream.
   assert.equal(plain.forStreams, 8)
 })
+
+test("ESPN's schedule replaces ours from today on: added games count, a moved one leaves, a played one stays, a short read is refused", async () => {
+  const { scheduleUpdate } = await import('./sources.js')
+  const g = (id: string, date: string) => ({ id, date, tip: null, home: 'PHI', away: 'ATL' } as const)
+  const had = [g('1', '2026-12-01'), g('2', '2026-12-03'), g('3', '2026-12-12'), g('4', '2026-12-13'), g('9', '2026-12-14')]
+  // ESPN no longer lists played game 2, nor future game 9 (moved to the 15th as 10); adds the Cup window's 5 and 6.
+  const fresh = [g('1', '2026-12-01'), g('5', '2026-12-04'), g('6', '2026-12-06'), g('3', '2026-12-12'), g('4', '2026-12-13'), g('10', '2026-12-15')]
+  assert.deepEqual(scheduleUpdate(had, fresh, '2026-12-04')!.map((x) => x.id), ['1', '2', '5', '6', '3', '4', '10'])
+  assert.equal(scheduleUpdate(had, fresh.slice(0, 4), '2026-12-04'), null, 'a short read keeps what we had')
+  assert.equal(scheduleUpdate(had, [], '2026-12-04'), null)
+})

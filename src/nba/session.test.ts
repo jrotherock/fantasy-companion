@@ -124,7 +124,7 @@ test('a starting spot nobody can fill is flagged, with the steady player near th
   const players = JSON.parse(readFileSync('data/nba/players.json', 'utf8')).players
   const leagues = JSON.parse(readFileSync('data/nba/leagues.json', 'utf8')).leagues
   const noise = JSON.parse(readFileSync('data/nba/category-noise.json', 'utf8')).r
-  const games = JSON.parse(readFileSync('data/nba/schedule.json', 'utf8')).games as { date: string; home: string; away: string }[]
+  const games = JSON.parse(readFileSync('scripts/nba-season-analysis/schedule-2026-10-18.json', 'utf8')).games as { date: string; home: string; away: string }[]
   const teamDates: Record<string, string[]> = {}
   for (const g of games) for (const t of [g.home, g.away]) (teamDates[t] ??= []).push(g.date)
   const hoops = prepare(leagues.find((l: any) => l.id === 'nba-hoops'), players, noise, adpFor, {}, { returns: new Map(), teamDates, today: '2026-10-11' })
@@ -642,7 +642,7 @@ test('in points the filler takes the star from my 6th pick when he is within the
   const leagues = JSON.parse(readFileSync('data/nba/leagues.json', 'utf8')).leagues
   const noise = JSON.parse(readFileSync('data/nba/category-noise.json', 'utf8')).r
   const teams = JSON.parse(readFileSync('data/nba/teams.json', 'utf8')).teams
-  const games = JSON.parse(readFileSync('data/nba/schedule.json', 'utf8')).games
+  const games = JSON.parse(readFileSync('scripts/nba-season-analysis/schedule-2026-10-18.json', 'utf8')).games
   const teamDates: Record<string, string[]> = {}
   for (const g of games) for (const t of [g.home, g.away]) (teamDates[t] ??= []).push(g.date)
   const harker = prepare(leagues.find((l: any) => l.id === 'nba-harker'), players, noise, adpFor,

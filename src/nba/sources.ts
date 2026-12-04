@@ -163,6 +163,19 @@ export function parseEspnSchedule(data: any): Game[] {
   return [...games.values()].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
 }
 
+/**
+ * The schedule as ESPN now has it, over what we had: ESPN fills in games after the season starts (2026-12-04: the
+ * NBA Cup knockout window, Dec 4-11, had about 30 games added after the October file, so every week through it
+ * counted no games). Its future is taken as it stands, since a game moved or called off leaves it; a game already
+ * played that it no longer lists is kept. A short or empty answer is no schedule: null, keep what we had.
+ */
+export function scheduleUpdate(had: Game[], fresh: Game[], today: string): Game[] | null {
+  if (fresh.length < had.length * 0.9) return null
+  const ids = new Set(fresh.map((g) => g.id))
+  const kept = had.filter((g) => g.date < today && !ids.has(g.id))
+  return [...kept, ...fresh].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+}
+
 export interface BrefTeam {
   team: Team
   pace: number | null

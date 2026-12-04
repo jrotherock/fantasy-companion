@@ -33,7 +33,7 @@ import { parseStandings, parseTransactions } from './yahooParse.js'
 import type { Alert } from './alerts.js'
 import { handReturns, minuteWindows, setMinuteWindow, setReturn, injuryNotesNow, liveDrafts, neverIds, onPreferencesChange, seasonLeagues, seasonPlayers, seasonKeep, seasonPunts, setSeasonKeep, setSeasonPunts } from './nbaDraft.js'
 import { parseGameWeeks, parseLeagueRosters, parseNbaScoreboard, parsePlayers, parseRosterDay, parseSeasonSettings } from '../nba/yahooSeason.js'
-import { gameDay } from '../nba/sources.js'
+import { gameDay, parseEspnSchedule, scheduleUpdate } from '../nba/sources.js'
 import { parseSleeperDayProjections, parseSleeperLogs, sleeperWeek, sleeperWeekDays, sleeperWeeksToRead, designation, type Designation, type GameLog } from '../nba/outlook.js'
 import { diffStatus, type StatusEvent } from '../nba/news.js'
 import { buildSeasonView, startSitView, losesStart, pickupAlerts, seasonAlerts, seasonTile, type SeasonTile, type SeasonView } from '../nba/seasonView.js'
@@ -174,6 +174,29 @@ async function refreshSleeper(weeks: Snapshot['weeks'], today: string) {
 // ── The world every league shares ──
 
 let schedule: Game[] | null = null
+/** The season's games: the server's own copy, kept up from ESPN, else the file built before the season. */
+const loadSchedule = (): Game[] => readJson<{ games: Game[] } | null>(file('schedule.json'), null)?.games ?? JSON.parse(readFileSync(`${DATA}/schedule.json`, 'utf8')).games as Game[]
+let scheduleAt = 0
+
+/** ESPN's schedule, twice a day: games it adds in season (the NBA Cup's) count once it lists them. */
+async function refreshSchedule() {
+  if (process.env.NBA_NOW && !process.env.RAILWAY_ENVIRONMENT) return
+  if (Date.now() - scheduleAt < 12 * HOUR) return
+  scheduleAt = Date.now()
+  try {
+    const res = await fetch(`https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/${SEASON + 1}?view=proTeamSchedules_wl`, { headers: { 'User-Agent': 'fantasy-companion' } })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    schedule ??= loadSchedule()
+    const next = scheduleUpdate(schedule, parseEspnSchedule(await res.json()), gameDay(clock()))
+    if (!next) throw new Error('short schedule, kept the one we had')
+    if (JSON.stringify(next) === JSON.stringify(schedule)) return
+    schedule = next
+    writeFileSync(file('schedule.json'), JSON.stringify({ built: new Date().toISOString(), games: next }))
+    staleViews()
+  } catch (e) {
+    console.warn('nba schedule:', String((e as Error)?.message ?? e))
+  }
+}
 /** Last season's opponent totals, read once (src/nba/opponent.ts). */
 let opponentPrior: Allowed | null | undefined
 let noise: World['noise'] | null = null
@@ -185,7 +208,7 @@ const yahooSeats = (players: NbaPlayer[]) =>
 
 function world(leagueId: string): World {
   opponentPrior ??= existsSync(`${DATA}/opponent-2025.json`) ? JSON.parse(readFileSync(`${DATA}/opponent-2025.json`, 'utf8')) as Allowed : null
-  schedule ??= JSON.parse(readFileSync(`${DATA}/schedule.json`, 'utf8')).games as Game[]
+  schedule ??= loadSchedule()
   noise ??= { sdWeekly: Object.fromEntries(Object.entries<any>(JSON.parse(readFileSync(`${DATA}/category-noise.json`, 'utf8')).raw).map(([k, v]) => [k, v.sdWeekly])) as any }
   const live = sleeper.players?.byId ?? {}
   // The player file was built before the season; Sleeper's live file has today's team and designation.
@@ -258,7 +281,7 @@ function noteStatuses() {
 
 /** Whether games are on or about to be: the first tip an hour away until three hours after the last. */
 function gamesOn(now = clock()): boolean {
-  schedule ??= JSON.parse(readFileSync(`${DATA}/schedule.json`, 'utf8')).games as Game[]
+  schedule ??= loadSchedule()
   const today = gameDay(now)
   const tips = schedule.filter((g) => g.date === today && g.tip).map((g) => Date.parse(g.tip!))
   if (!tips.length) return false
@@ -707,6 +730,8 @@ export function startNbaSeason() {
   timer = setTimeout(tick, 20_000)
   setTimeout(warmViews, 30_000)
   setInterval(warmViews, MIN).unref?.()
+  setTimeout(() => void refreshSchedule(), 10_000)
+  setInterval(() => void refreshSchedule(), HOUR).unref?.()
   setTimeout(() => void refreshHeadlines(), 90_000)
   setInterval(() => void refreshHeadlines(), 10 * MIN).unref?.()
 }

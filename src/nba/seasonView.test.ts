@@ -15,7 +15,7 @@ import { MARKET_GAP } from './ranks.js'
 import { allPlay, FAIR_PLACES, FAIR_RATIO, looksTo, wouldTake } from './extras.js'
 
 const players: NbaPlayer[] = JSON.parse(readFileSync('data/nba/players.json', 'utf8')).players
-const schedule: Game[] = JSON.parse(readFileSync('data/nba/schedule.json', 'utf8')).games
+const schedule: Game[] = JSON.parse(readFileSync('scripts/nba-season-analysis/schedule-2026-10-18.json', 'utf8')).games
 const noise = JSON.parse(readFileSync('data/nba/category-noise.json', 'utf8'))
 const sdWeekly = Object.fromEntries(Object.entries(noise.raw).map(([k, v]: [string, any]) => [k, v.sdWeekly])) as any
 

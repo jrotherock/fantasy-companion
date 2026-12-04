@@ -8,7 +8,7 @@ import { CAT_GAP_SD, CAT_SD, FP_GAP_SD, startSit, surenessOf } from './startsit.
 import { emptyBox, type Box } from './yahooSeason.js'
 
 const players: NbaPlayer[] = JSON.parse(readFileSync('data/nba/players.json', 'utf8')).players
-const schedule: Game[] = JSON.parse(readFileSync('data/nba/schedule.json', 'utf8')).games
+const schedule: Game[] = JSON.parse(readFileSync('scripts/nba-season-analysis/schedule-2026-10-18.json', 'utf8')).games
 const leagues = JSON.parse(readFileSync('data/nba/leagues.json', 'utf8')).leagues
 const sdWeekly = Object.fromEntries(Object.entries<any>(JSON.parse(readFileSync('data/nba/category-noise.json', 'utf8')).raw).map(([k, v]) => [k, v.sdWeekly])) as any
 const world = (today: string): World => ({ players, logs: [], dayProj: new Map(), injuries: [], returns: new Map(), schedule, noise: { sdWeekly }, never: new Set(), now: Date.parse(today + 'T16:00:00Z'), today })
