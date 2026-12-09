@@ -76,6 +76,11 @@ fixtures/wrcb-*.json
 # Injury analysts' takes, read by hand, and the season's ledger of them.
 fixtures/expert-takes-*.json
 fixtures/projections.json
+# One file per week now, for the projections and for the snap and opportunity
+# counts behind `roleShift`. Rewritten while a week is being played, and the
+# older ones never again — but none of it is source either way.
+fixtures/projections-*.json
+fixtures/use-*.json
 fixtures/board-snapshot.json
 # Yahoo API state. The recording is every league's rosters and standings with
 # leaguemates' team names in it, taken through the deployed server so a local

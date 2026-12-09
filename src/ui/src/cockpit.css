@@ -1534,3 +1534,27 @@ a.ckswl:hover, a.ckswl:focus-visible {
   font-size: var(--t-sm); line-height: 1.45; color: var(--ink);
 }
 .ckstop b { color: var(--amber); font-weight: 600 }
+
+/*
+ * What a man's club has lately done with him, under the row that recommends
+ * him. Its own line: `.ckadvr` is a two-column row and a third child landed
+ * between the gain and the man it displaces, reading as part of neither.
+ */
+.ckadvr { flex-wrap: wrap }
+.ckadvrole {
+  flex-basis: 100%; font-size: var(--t-xs); color: var(--dim); line-height: 1.4;
+}
+.ckadvrole.warn { color: var(--amber) }
+
+/*
+ * The lineup that waits on nobody. Green, because unlike a close call there
+ * is nothing unresolved about it — it is an answer, just a smaller one.
+ */
+.ckadv.safe { border-color: rgba(60, 180, 120, 0.4) }
+.ckadv.safe .ckadvh { border-bottom-color: rgba(60, 180, 120, 0.28) }
+.ckadvwait, .ckadvempty {
+  display: block; padding: 9px 14px; font-style: normal;
+  font-size: var(--t-sm); color: var(--dim); line-height: 1.45;
+}
+.ckadvwait b { color: var(--ink); font-weight: 600 }
+.ckadvempty { color: var(--amber); border-top: 1px solid var(--line) }

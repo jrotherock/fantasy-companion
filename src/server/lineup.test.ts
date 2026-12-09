@@ -613,3 +613,200 @@ test('a designation outlives its game, and a finished man keeps his number', () 
   assert.equal(worthThisWeek({ projected: 11.2, injuryStatus: 'Out', game: 'done' }), 11.2)
   assert.equal(worthThisWeek({ projected: 11.2, injuryStatus: 'Out', game: 'playing' }), 0)
 })
+
+/*
+ * A projection is a forecast of a role as much as of a player, and it is
+ * revised slowly. See `Candidate.roleGone` and `recentUse.ts`.
+ */
+const QB_ONLY = slotsFor({ QB: 1 }, [])
+
+test('a man whose club has taken the job away loses inside the split band', () => {
+  /*
+   * The call this was written for. A quarterback projected 18.9 who had left
+   * the previous game after nine snaps, against the one projected 17.0 who had
+   * just scored 26 — a gap of 1.95, which is outside the coin flip, so no
+   * tiebreak used to reach it and the board recommended the substitution.
+   */
+  const out = advise(QB_ONLY, [
+    { ...p('Cam Ward', 'QB', 16.95, true) },
+    { ...p('Jayden Daniels', 'QB', 18.90, false, 'Questionable'), roleGone: true },
+  ])
+  assert.deepEqual(out.swaps.map((s) => s.in.name), [])
+  assert.equal(out.gain.toFixed(2), '1.95', 'what is on the table is still the truth about points')
+})
+
+test('and does not lose where the projection is far enough ahead to know something', () => {
+  // Inside three points the projection is right about three times in five, so
+  // a shrunken role may overturn it. Ten points clear it may not.
+  const out = advise(QB_ONLY, [
+    { ...p('Cam Ward', 'QB', 16.95, true) },
+    { ...p('A Star', 'QB', 27.0, false), roleGone: true },
+  ])
+  assert.deepEqual(out.swaps.map((s) => s.in.name), ['A Star'])
+})
+
+test('two men with nothing between them and both roles gone fall through to the usual order', () => {
+  // The guard separates one from the other; it must not swallow the pair.
+  const out = advise(QB_ONLY, [
+    { ...p('A Starter', 'QB', 16.0, true), roleGone: true },
+    { ...p('A Reserve', 'QB', 17.0, false), roleGone: true },
+  ])
+  assert.deepEqual(out.swaps.map((s) => s.in.name), ['A Reserve'])
+})
+
+/* The lineup that waits on nobody. See `advise`'s `settled`. */
+const FLEXED = slotsFor({ WR: 2, TE: 1 }, [{ name: 'W/R/T', eligible: ['RB', 'WR', 'TE'], count: 1 }])
+
+test('the best lineup that needs nobody to clear is reported beside the best there is', () => {
+  /*
+   * The week this was written for. A receiver who had not played for a
+   * fortnight was worth 7.2 over the man in the slot, and the board said so
+   * and stopped — while shuffling a tight end into the flex was worth 3.2 of
+   * those with nothing riding on a Friday practice report.
+   */
+  const out = advise(FLEXED, [
+    p('DeVonta Smith', 'WR', 10.13, true),
+    p('Jordyn Tyson', 'WR', 5.12, true),
+    p('T.J. Hockenson', 'TE', 8.81, true),
+    p('Ladd McConkey', 'WR', 10.44, true),
+    p('Dalton Kincaid', 'TE', 8.31, false),
+    p('Parker Washington', 'WR', 12.36, false, 'Questionable'),
+  ])
+  assert.deepEqual(out.swaps.map((s) => s.in.name), ['Parker Washington'])
+  assert.equal(out.gain.toFixed(2), '7.24')
+
+  const safe = out.settled!
+  assert.deepEqual(safe.waitingOn.map((c) => c.name), ['Parker Washington'])
+  assert.deepEqual(safe.swaps.map((s) => s.in.name), ['Dalton Kincaid'])
+  assert.equal(safe.gain.toFixed(2), '3.19')
+  assert.deepEqual(safe.empty, [])
+})
+
+test('nothing is reported where the safe lineup is the recommended one', () => {
+  // Otherwise it is the advice above, restated in a more worried voice.
+  const out = advise(FLEXED, [
+    p('DeVonta Smith', 'WR', 10.13, true),
+    p('Ladd McConkey', 'WR', 10.44, true),
+    p('T.J. Hockenson', 'TE', 8.81, true),
+    p('Dalton Kincaid', 'TE', 8.31, true),
+    p('A Reserve', 'WR', 4.0, false, 'Questionable'),
+  ])
+  assert.equal(out.settled, null)
+})
+
+test('a slot nobody cleared can fill is named, because it is not a swap', () => {
+  /*
+   * The survival final: one tight end on the roster, questionable, and a
+   * one-point cushion. If he sits the slot is empty and there is no
+   * substitution to report — which is how the risk stayed off the screen.
+   */
+  const out = advise(slotsFor({ WR: 1, TE: 1 }, []), [
+    p('Ja\'Marr Chase', 'WR', 17.01, true),
+    p('Brock Bowers', 'TE', 15.32, true, 'Questionable'),
+    p('Drake London', 'WR', 11.52, false),
+  ])
+  const safe = out.settled!
+  assert.deepEqual(safe.empty, ['TE'])
+  assert.deepEqual(safe.waitingOn.map((c) => c.name), ['Brock Bowers'])
+  assert.equal(safe.gain, 0, 'there is nothing on the table, only something missing')
+})
+
+test('a questionable man whose game has begun stays where he is', () => {
+  // His designation is settled by the fact that he took the field.
+  const out = advise(slotsFor({ WR: 1 }, []), [
+    { ...p('A Starter', 'WR', 9.0, true, 'Questionable'), locked: true },
+    p('A Reserve', 'WR', 8.0, false),
+  ])
+  assert.equal(out.settled, null)
+})
+
+test('a man ruled out is not somebody the lineup is waiting on', () => {
+  // `cannotPlay` has already answered for him; there is nothing to wait for.
+  const out = advise(slotsFor({ WR: 1 }, []), [
+    p('A Starter', 'WR', 9.0, true, 'Out'),
+    p('A Reserve', 'WR', 8.0, false),
+  ])
+  assert.deepEqual(out.swaps.map((s) => s.in.name), ['A Reserve'])
+  assert.equal(out.settled, null)
+})
+
+test('a slot left open for want of a body on the roster is not news about anybody', () => {
+  // `empty` is about fitness. A league slot nobody on the roster can fill is
+  // already empty in the recommendation, and saying it here would blame a
+  // practice report for a hole in the squad.
+  const out = advise(slotsFor({ WR: 1, K: 1 }, []), [
+    p('A Starter', 'WR', 12.0, true, 'Questionable'),
+    p('A Reserve', 'WR', 9.0, false),
+  ])
+  assert.deepEqual(out.settled!.empty, [], 'the kicker slot was never fillable')
+})
+
+test('a man already playing holds his slot in the safe lineup, designation and all', () => {
+  /*
+   * Two questionable men, one of whom kicked off an hour ago. Whether he was
+   * ever going to play is settled by the fact that he did, so the lineup that
+   * waits on nobody still has him in his slot — it is the other one it does
+   * without. Dropping him instead handed his seat to a reserve in a lineup
+   * nobody can field any more.
+   */
+  const out = advise(slotsFor({ WR: 1, TE: 1 }, []), [
+    { ...p('Playing Already', 'WR', 9.0, true, 'Questionable'), locked: true },
+    p('A Reserve', 'WR', 14.0, false),
+    p('A Tight End', 'TE', 8.0, true, 'Questionable'),
+    p('Another Tight End', 'TE', 7.0, false),
+  ])
+  const safe = out.settled!
+  assert.deepEqual(safe.waitingOn.map((c) => c.name), ['A Tight End'],
+    'the man whose game has begun is not somebody you are waiting on')
+  assert.deepEqual(safe.swaps.map((s) => s.in.name), ['Another Tight End'])
+  assert.deepEqual(safe.empty, [], 'his slot is held, not vacated')
+})
+
+test('a man ruled out is nothing to wait for, even where nobody can replace him', () => {
+  /*
+   * He is in the recommended lineup only because the roster has nobody else
+   * for the slot, and `cannotPlay` has already valued him at nought. A second
+   * panel about what happens if he does not clear would be describing the
+   * advice above.
+   */
+  const out = advise(slotsFor({ WR: 1, TE: 1 }, []), [
+    p('A Starter', 'WR', 12.0, true),
+    p('Only Tight End', 'TE', 9.0, true, 'Out'),
+  ])
+  assert.equal(out.settled, null)
+})
+
+test('the slot a lost job decided says so, rather than naming the voice that lost', () => {
+  /*
+   * Without this the board kept the right quarterback and explained itself
+   * with "the projection prefers him by 1.9" — which is the opposite of what
+   * happened. The projection preferred the other man; his job going is what
+   * overruled it.
+   */
+  const out = advise(QB_ONLY, [
+    { ...p('Cam Ward', 'QB', 16.95, true) },
+    { ...p('Jayden Daniels', 'QB', 18.90, false, 'Questionable'), roleGone: true },
+  ])
+  const call = out.closeCalls.find((c) => c.slot === 'QB')!
+  assert.equal(call.keep.name, 'Cam Ward')
+  assert.equal(call.alternative.name, 'Jayden Daniels')
+  assert.equal(call.by, 'job')
+})
+
+test('the man kept in a close call is never the one whose job went', () => {
+  /*
+   * What lets the verdict read the gap one way round. Inside the band the
+   * order is already decided against him, so a close call cannot be between a
+   * kept man who lost his job and a rival who did not — whichever of them the
+   * projection prefers.
+   */
+  for (const [star, reserve] of [[27.0, 25.5], [25.5, 27.0], [26.0, 26.0]] as const) {
+    const out = advise(QB_ONLY, [
+      { ...p('Job Gone', 'QB', star, true), roleGone: true },
+      p('Job Intact', 'QB', reserve, false),
+    ])
+    for (const c of out.closeCalls) {
+      assert.equal(c.keep.roleGone ?? false, false, `kept the wrong man at ${star} v ${reserve}`)
+    }
+  }
+})

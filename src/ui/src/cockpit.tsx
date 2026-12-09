@@ -525,6 +525,24 @@ interface RosterPlayer {
   /** What injury analysts have said about him this week, newest first. */
   takes?: ExpertTake[] | null
 }
+/**
+ * One substitution, with the evidence for both halves of it.
+ *
+ * `in` and `out` carry whatever the card may need to argue the case — the
+ * state of a man's role included — so a swap row and a close-call card make
+ * the same argument from the same numbers.
+ */
+interface Swap {
+  in: { id: string; name: string; pos: string | null; projected: number | null
+        roleGone?: boolean; roleSlipping?: boolean; roleNote?: string | null }
+  out: { id: string; name: string; pos: string | null; projected: number | null
+         injuryStatus: string | null
+         roleGone?: boolean; roleSlipping?: boolean; roleNote?: string | null } | null
+  slot: string; gain: number; reason: 'points' | 'out' | 'bye' | 'empty'; close?: boolean
+  /** Nobody read the outgoing man's projection, so there is no gain to state. */
+  unknownOut?: boolean
+}
+
 interface Detail {
   id: string; label: string; platform: string; teams: number; rounds: number
   /** Where the season stands, where the platform says. */
@@ -540,7 +558,8 @@ interface Detail {
       gain: number
       decisive?: number
       closeCalls?: {
-        slot: string; gap: number; by: 'consensus' | 'role' | 'matchup' | 'projection' | 'nothing'
+        slot: string; gap: number
+        by: 'job' | 'consensus' | 'role' | 'matchup' | 'projection' | 'nothing'
         /** Inside the coin flip, where the projection said nothing at all. */
         tight?: boolean
         split?: {
@@ -555,14 +574,20 @@ interface Detail {
         wire?: { id: string; name: string; pos: string | null; projected: number | null
                  onWaivers: boolean; over: number } | null
       }[]
-      swaps: {
-        in: { id: string; name: string; pos: string | null; projected: number | null }
-        out: { id: string; name: string; pos: string | null; projected: number | null
-               injuryStatus: string | null } | null
-        slot: string; gain: number; reason: 'points' | 'out' | 'bye' | 'empty'; close?: boolean
-        /** Nobody read the outgoing man's projection, so there is no gain to state. */
-        unknownOut?: boolean
-      }[]
+      swaps: Swap[]
+      /**
+       * The best lineup that is not waiting on anybody's practice report,
+       * where that is a different lineup from the one above.
+       */
+      settled?: {
+        gain: number
+        swaps: Swap[]
+        /** Who the recommendation above is waiting on. */
+        waitingOn: { id: string; name: string; pos: string | null
+                     projected: number | null; injuryStatus: string | null }[]
+        /** Slots the recommendation fills that this one cannot. */
+        empty: string[]
+      } | null
     } | null
     projectedTotal?: number; week?: number; projectionSource?: string
     projectionCoverage?: { counted: number; of: number; filled?: number }
@@ -3110,6 +3135,52 @@ const ordinal = (n: number) => {
  * lineup change on a difference the model cannot resolve — so a close call now
  * shows what took the projection's place instead of a smaller number.
  */
+/**
+ * One swap, as a row.
+ *
+ * Shared by the recommendation and by the version of it that waits on nobody,
+ * so the two panels cannot drift into describing a substitution differently.
+ */
+function SwapRow(s: Swap) {
+  return (
+    <div className="ckadvr" key={s.in.id}>
+      <span className="ckadvin">
+        {/* His own projection where there is nothing to subtract it from. */}
+        <em className={s.unknownOut ? 'ckadvq' : ''}>
+          {s.unknownOut
+            ? (s.in.projected != null ? `${s.in.projected.toFixed(1)} in` : 'check')
+            : `+${s.gain.toFixed(1)}`}
+        </em>
+        <b>{s.in.name}</b>
+        <span className="ckadvs">into {s.slot}</span>
+      </span>
+      {s.out && (
+        <span className="ckadvout">
+          for <b>{s.out.name}</b>
+          {s.reason === 'out'
+            ? <span className="ckadvwhy out">ruled {(s.out.injuryStatus ?? 'out').toLowerCase()}</span>
+            /* Not an injury and not a judgement: his club is away. */
+            : s.reason === 'bye'
+            ? <span className="ckadvwhy out">on bye</span>
+            : s.out.projected == null
+              /* Not nought: nobody read it. Printing 0.0 made a gap look
+                 like a player projected to score nothing. */
+              ? <span className="ckadvwhy none">no projection read</span>
+              : <span className="ckadvwhy">{s.out.projected.toFixed(1)}</span>}
+        </span>
+      )}
+      {/*
+        * What his club has lately done with him, where that contradicts the
+        * projection the row is built on. A caution about the man coming in;
+        * the same fact about the man going out is an argument for the move,
+        * so the two are not said in the same voice.
+        */}
+      {s.in.roleNote && <span className="ckadvrole warn">{s.in.roleNote}</span>}
+      {s.out?.roleNote && <span className="ckadvrole">{s.out.roleNote}</span>}
+    </div>
+  )
+}
+
 function Advice({ advice }: { advice: NonNullable<Detail['roster']>['advice'] }) {
   if (!advice) return null
   const real = advice.swaps.filter((s) => !s.close)
@@ -3128,8 +3199,14 @@ function Advice({ advice }: { advice: NonNullable<Detail['roster']>['advice'] })
    * is nothing to do about it and that is not the same as nothing to know.
    */
   // A better free agent makes a call worth reading even when my two agree.
-  const actionable = close.filter((c) => c.change || c.split || c.wire)
-  const settled = close.filter((c) => !c.change && !c.split && !c.wire)
+  /*
+   * A call a lost job decided always earns the room, whether or not anything
+   * needs moving. It is the only reason the board has for passing over a man
+   * projected higher, and the alternative is a green tick over a decision the
+   * screen never explains.
+   */
+  const actionable = close.filter((c) => c.change || c.split || c.wire || c.by === 'job')
+  const settled = close.filter((c) => !c.change && !c.split && !c.wire && c.by !== 'job')
 
   const verdict = (c: NonNullable<typeof advice.closeCalls>[number]) => {
     const dissent = (c.split?.votes ?? []).filter((v) => v.prefers === c.alternative.name)
@@ -3138,7 +3215,17 @@ function Advice({ advice }: { advice: NonNullable<Detail['roster']>['advice'] })
        * Outside the coin flip the projection has an opinion, so the sentence
        * cannot say it did not decide. It did; two other signals disagree.
        */
-      c.tight === false
+      /*
+       * The job first: it is what actually decided the slot, and it decided it
+       * against the projection rather than in the silence the others fill.
+       */
+      c.by === 'job'
+        ? <><b>{c.keep.name}</b> still has the job{
+            c.alternative.roleNote
+              ? <> — {c.alternative.roleNote}</>
+              : <>, and the projection's {c.gap.toFixed(1)} for <b>{c.alternative.name}</b> was written for one he no longer has</>
+          }</>
+      : c.tight === false
         ? <>the projection prefers <b>{c.keep.name}</b> by {c.gap.toFixed(1)}, and {
             dissent.length === 2 ? 'two other signals' : `${dissent.length} other signals`
           } read it the other way</>
@@ -3191,35 +3278,41 @@ function Advice({ advice }: { advice: NonNullable<Detail['roster']>['advice'] })
               <>Start/sit · <b>{toCheck.length === 1 ? 'one to check' : `${toCheck.length} to check`}</b></>
             )}
           </div>
-          {real.map((s) => (
-            <div className="ckadvr" key={s.in.id}>
-              <span className="ckadvin">
-                {/* His own projection where there is nothing to subtract it from. */}
-                <em className={s.unknownOut ? 'ckadvq' : ''}>
-                  {s.unknownOut
-                    ? (s.in.projected != null ? `${s.in.projected.toFixed(1)} in` : 'check')
-                    : `+${s.gain.toFixed(1)}`}
-                </em>
-                <b>{s.in.name}</b>
-                <span className="ckadvs">into {s.slot}</span>
+          {real.map(SwapRow)}
+        </div>
+      )}
+
+      {/*
+        * The same decision without the gamble.
+        *
+        * Shown beside the recommendation rather than instead of it: the
+        * optimiser is right that the questionable man is worth more points,
+        * and also cannot tell you whether he will play. Both numbers are
+        * facts and the manager picks which one he wants to field.
+        */}
+      {advice.settled && (
+        <div className="ckadv safe">
+          <div className="ckadvh">
+            If nobody clears · <b>+{advice.settled.gain.toFixed(1)}</b> with nothing riding on it
+          </div>
+          <em className="ckadvwait">
+            The advice above is waiting on{' '}
+            {advice.settled.waitingOn.map((w, i) => (
+              <span key={w.id}>
+                {i > 0 ? (i === advice.settled!.waitingOn.length - 1 ? ' and ' : ', ') : ''}
+                <b>{w.name}</b>{w.injuryStatus ? ` (${w.injuryStatus.toLowerCase()})` : ''}
               </span>
-              {s.out && (
-                <span className="ckadvout">
-                  for <b>{s.out.name}</b>
-                  {s.reason === 'out'
-                    ? <span className="ckadvwhy out">ruled {(s.out.injuryStatus ?? 'out').toLowerCase()}</span>
-                    /* Not an injury and not a judgement: his club is away. */
-                    : s.reason === 'bye'
-                    ? <span className="ckadvwhy out">on bye</span>
-                    : s.out.projected == null
-                      /* Not nought: nobody read it. Printing 0.0 made a gap look
-                         like a player projected to score nothing. */
-                      ? <span className="ckadvwhy none">no projection read</span>
-                      : <span className="ckadvwhy">{s.out.projected.toFixed(1)}</span>}
-                </span>
-              )}
-            </div>
-          ))}
+            ))}.
+          </em>
+          {advice.settled.swaps.map(SwapRow)}
+          {/* A slot nobody cleared can fill is the thing most worth knowing
+              here, and it is not a swap, so it has no row of its own. */}
+          {advice.settled.empty.length > 0 && (
+            <em className="ckadvempty">
+              Nothing cleared can fill {advice.settled.empty.join(', ')} — if{' '}
+              {advice.settled.waitingOn.length === 1 ? 'he' : 'they'} sit, you field a man short there.
+            </em>
+          )}
         </div>
       )}
 

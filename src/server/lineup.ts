@@ -53,6 +53,16 @@ export interface Candidate {
   /** Whether that share is of the ball or of his club's defensive snaps. */
   roleOf?: 'touches' | 'snaps' | null
   /**
+   * His club has taken the job away: he played a fraction of the snaps, or
+   * took a fraction of the ball, that he had been taking before.
+   *
+   * A projection is a forecast of a role as much as of a player, and it is
+   * revised slowly. Consulted only where the projection is already close to
+   * saying nothing — see `better` — because where the gap is wide the
+   * projection does know something a shrunken role does not overturn.
+   */
+  roleGone?: boolean | null
+  /**
    * His game has begun, so no move can reach him: a starter cannot be taken
    * out and a bench player cannot be brought in.
    *
@@ -184,8 +194,11 @@ export interface CloseCall {
   alternative: Candidate
   /** Projected points between them, always positive. */
   gap: number
-  /** What decided it, once the projection had given up. */
-  by: 'consensus' | 'role' | 'matchup' | 'projection' | 'nothing'
+  /**
+   * What decided it, once the projection had given up — or, for 'job', what
+   * overruled a projection that had not.
+   */
+  by: 'job' | 'consensus' | 'role' | 'matchup' | 'projection' | 'nothing'
   /**
    * Inside the coin flip, where the projection has said nothing at all. Outside
    * it and inside SPLIT_BAND the projection does have an opinion, and the call
@@ -265,6 +278,19 @@ export const worthThisWeek = (p: {
   game?: 'pre' | 'playing' | 'done' | null
 }): number => (p.game !== 'done' && idle(p) ? 0 : p.projected ?? 0)
 
+/**
+ * He carries a designation nobody has resolved yet.
+ *
+ * Questionable and its neighbours, which `cannotPlay` deliberately leaves at
+ * face value: fifty-nine ranked players carry one in August and discounting
+ * them all would empty the board. But face value is not certainty, and a
+ * lineup built on three of them is a bet rather than a lineup — so the one
+ * thing the board owed its reader was the best lineup that does not need any
+ * of them to clear. See `advise`.
+ */
+export const unsettled = (c: { injuryStatus?: string | null }) =>
+  !!c.injuryStatus?.trim() && !cannotPlay(c.injuryStatus)
+
 /** Expand a league's slot counts into the individual slots of a lineup. */
 export function slotsFor(
   starters: Record<string, number>,
@@ -302,6 +328,26 @@ export function better(a: Candidate, b: Candidate): number {
   const ia = idle(a), ib = idle(b)
   if (ia !== ib) return ia ? 1 : -1
   const d = value(b) - value(a)
+  /*
+   * Then a job that has gone, ahead of everything the projection says — but
+   * only where the projection is nearly silent anyway.
+   *
+   * SPLIT_BAND rather than COIN_FLIP, and this is the only tiebreak given the
+   * wider band. The others order players the projection has tied; this one
+   * contradicts a projection that still has an opinion, and it is allowed to
+   * because inside three points that opinion is right about three times in
+   * five — while a man who played a fifth of his usual snaps last week is not
+   * a close call at all. The quarterback this was written for was projected
+   * 18.9 against a 17.0 after leaving the previous game on nine snaps, which
+   * the old order recommended starting.
+   *
+   * The wider of the two bands where the pair straddles offence and defence,
+   * so the looser reading belongs to the man it was measured for.
+   */
+  if (Math.abs(d) < Math.max(splitBand(a.pos), splitBand(b.pos))) {
+    const ga = !!a.roleGone, gb = !!b.roleGone
+    if (ga !== gb) return ga ? 1 : -1
+  }
   if (Math.abs(d) >= COIN_FLIP) return d
   // The consensus first: it is a whole second opinion rather than one input to
   // one.
@@ -423,6 +469,26 @@ export function advise(
   decisive: number
   /** Slots where two players are effectively the same this week. */
   closeCalls: CloseCall[]
+  /**
+   * The best lineup that needs nobody's designation to clear, where that is a
+   * different lineup from the one recommended above.
+   *
+   * The optimiser reports one lineup — the best there is — so the moment a
+   * questionable man tops the board, the safe version of the same decision
+   * becomes invisible. One receiver who had not played for a fortnight was
+   * worth 7.2 points over the man in the slot, and the board said so and
+   * stopped; it never mentioned that shuffling a tight end into the flex was
+   * worth 3.2 of those with nothing riding on a Friday practice report. A
+   * manager deciding on Wednesday wants both numbers.
+   */
+  settled: {
+    swaps: Swap[]
+    gain: number
+    /** Who the recommended lineup is waiting on. */
+    waitingOn: Candidate[]
+    /** Slots the recommended lineup fills that this one cannot. */
+    empty: string[]
+  } | null
 } {
   /*
    * Two passes, because the tiebreak and the headline answer different
@@ -441,52 +507,62 @@ export function advise(
   const optimal = [...byPoints.values()].reduce((a, c) => a + value(c), 0)
   const current = squad.filter((c) => c.starter).reduce((a, c) => a + value(c), 0)
 
-  const chosen = new Set([...best.values()].map((c) => c.id))
-  const benched = squad.filter((c) => c.starter && !chosen.has(c.id))
-  const promoted = [...best.entries()].filter(([, c]) => !c.starter)
+  /*
+   * The moves that get from the lineup as set to the one given. Written as a
+   * function because it is wanted twice — once for the best lineup there is,
+   * once for the best that does not depend on a designation clearing.
+   */
+  const movesTo = (lineup: Map<number, Candidate>): Swap[] => {
+    const chosen = new Set([...lineup.values()].map((c) => c.id))
+    const benched = squad.filter((c) => c.starter && !chosen.has(c.id))
+    const promoted = [...lineup.entries()].filter(([, c]) => !c.starter)
 
-  const swaps: Swap[] = []
-  for (const [slotIdx, inc] of promoted) {
-    // Pair each promotion with the weakest player it displaces that it could
-    // actually replace, so the move reads as one the manager can make.
-    let outIdx = benched.findIndex((o) => eligibleFor(slots[slotIdx], o))
-    /*
-     * Failing that, the weakest man who is actually leaving the lineup.
-     *
-     * A cascade moves people between slots: a receiver promoted into WR pushes
-     * the incumbent receiver out to the flex, which drops the back who was
-     * standing there — and a back is not eligible for a receiver's slot. The
-     * pairing found nobody, charged the promotion nothing, and the reshuffle
-     * reported itself as an empty slot being filled. One lineup came out at
-     * "15.0 points on your bench" with five and a half actually on the table,
-     * the difference being a receiver's whole projection counted as gain.
-     */
-    if (outIdx < 0 && benched.length) {
-      outIdx = benched.reduce((lo, o, i, all) => (value(o) < value(all[lo]) ? i : lo), 0)
+    const swaps: Swap[] = []
+    for (const [slotIdx, inc] of promoted) {
+      // Pair each promotion with the weakest player it displaces that it could
+      // actually replace, so the move reads as one the manager can make.
+      let outIdx = benched.findIndex((o) => eligibleFor(slots[slotIdx], o))
+      /*
+       * Failing that, the weakest man who is actually leaving the lineup.
+       *
+       * A cascade moves people between slots: a receiver promoted into WR pushes
+       * the incumbent receiver out to the flex, which drops the back who was
+       * standing there — and a back is not eligible for a receiver's slot. The
+       * pairing found nobody, charged the promotion nothing, and the reshuffle
+       * reported itself as an empty slot being filled. One lineup came out at
+       * "15.0 points on your bench" with five and a half actually on the table,
+       * the difference being a receiver's whole projection counted as gain.
+       */
+      if (outIdx < 0 && benched.length) {
+        outIdx = benched.reduce((lo, o, i, all) => (value(o) < value(all[lo]) ? i : lo), 0)
+      }
+      const out = outIdx >= 0 ? benched.splice(outIdx, 1)[0] : null
+      // Nothing to measure against: he is not projected at nought, he is unread.
+      // A man who cannot be fielded is neither — his nought is the answer.
+      const unknownOut = !!out && out.projected == null && !idle(out)
+      swaps.push({
+        in: inc,
+        out,
+        slot: slots[slotIdx].name,
+        gain: value(inc) - (out ? value(out) : 0),
+        reason: out && cannotPlay(out.injuryStatus) ? 'out'
+          : out?.onBye ? 'bye'
+          : out ? 'points' : 'empty',
+        ...(unknownOut ? { unknownOut } : {}),
+        // A player who cannot take the field is never a close call, whatever the
+        // arithmetic says about the man replacing him — nor is one nobody can
+        // measure, where the arithmetic is against a blank.
+        close:
+          !unknownOut &&
+          !(out && idle(out)) &&
+          value(inc) - (out ? value(out) : 0) < COIN_FLIP,
+      })
     }
-    const out = outIdx >= 0 ? benched.splice(outIdx, 1)[0] : null
-    // Nothing to measure against: he is not projected at nought, he is unread.
-    // A man who cannot be fielded is neither — his nought is the answer.
-    const unknownOut = !!out && out.projected == null && !idle(out)
-    swaps.push({
-      in: inc,
-      out,
-      slot: slots[slotIdx].name,
-      gain: value(inc) - (out ? value(out) : 0),
-      reason: out && cannotPlay(out.injuryStatus) ? 'out'
-        : out?.onBye ? 'bye'
-        : out ? 'points' : 'empty',
-      ...(unknownOut ? { unknownOut } : {}),
-      // A player who cannot take the field is never a close call, whatever the
-      // arithmetic says about the man replacing him — nor is one nobody can
-      // measure, where the arithmetic is against a blank.
-      close:
-        !unknownOut &&
-        !(out && idle(out)) &&
-        value(inc) - (out ? value(out) : 0) < COIN_FLIP,
-    })
+    swaps.sort((a, b) => b.gain - a.gain)
+    return swaps
   }
-  swaps.sort((a, b) => b.gain - a.gain)
+
+  const swaps = movesTo(best)
   /*
    * What is genuinely on the table. A swap whose other half was never read
    * contributes nothing to it: the number would be his replacement's whole
@@ -519,8 +595,24 @@ export function advise(
     const rk = (c: Candidate) => (typeof c.weekRank === 'number' ? c.weekRank : null)
     const dv = (c: Candidate) => (typeof c.dvpRank === 'number' ? c.dvpRank : null)
     const ro = (c: Candidate) => (typeof c.role === 'number' ? c.role : null)
+    /*
+     * A job that has gone comes first, because it is the one signal allowed to
+     * contradict a projection that still has an opinion — so where it decided
+     * the slot, saying "the projection prefers him by 1.9" would name the
+     * voice that lost. It is also the only reason the board has for passing
+     * over a man projected two points higher, and leaving it unsaid is how a
+     * lineup gets kept for reasons the screen never gives.
+     */
+    /*
+     * Which way round it fell does not have to be asked. A close call exists
+     * only inside the split band, and inside the band `better` has already
+     * put the man who lost his job behind the man who did not — so where the
+     * two differ, the one kept is never the one it happened to.
+     */
+    const jobGone = !!keep.roleGone !== !!rival.roleGone
     // Outside the coin flip the projection decided it, whatever else it knows.
-    const by: CloseCall['by'] = !tight ? 'projection'
+    const by: CloseCall['by'] = jobGone ? 'job'
+      : !tight ? 'projection'
       : rk(keep) != null && rk(rival) != null && rk(keep) !== rk(rival) ? 'consensus'
       : ro(keep) != null && ro(rival) != null &&
         Math.abs(ro(keep)! - ro(rival)!) >= roleGapFor(keep.roleOf ?? rival.roleOf) ? 'role'
@@ -548,10 +640,41 @@ export function advise(
    * restated.
    */
 
+  /*
+   * The same answer again, with every unresolved designation treated as
+   * unavailable.
+   *
+   * Locked men stay whatever their designation says: their game has begun, so
+   * whether they were ever going to play is settled by the fact that they did.
+   * Reported only where it lands on a different lineup — otherwise it is the
+   * advice above, restated in a more worried voice.
+   */
+  const waitingOn = [...best.values()].filter((c) => !c.locked && unsettled(c))
+  /*
+   * Whether the two lineups differ is not worth asking: `waitingOn` is drawn
+   * from the recommendation itself, and every one of those men is excluded
+   * from this pass, so a man who is being waited on cannot still be in it.
+   * Nothing to wait on is the whole of the condition.
+   */
+  const settled: ReturnType<typeof advise>['settled'] = !waitingOn.length ? null : (() => {
+    const certain = bestLineup(slots, squad.filter((c) => c.locked || !unsettled(c)))
+    const total = [...certain.values()].reduce((a, c) => a + value(c), 0)
+    return {
+      swaps: movesTo(certain),
+      gain: Math.max(0, total - current),
+      waitingOn,
+      // Only slots the recommendation does fill: one left open for want of a
+      // body on the roster is not news about anybody's fitness.
+      empty: slots
+        .map((s, i) => (best.has(i) && !certain.has(i) ? s.name : null))
+        .filter((n): n is string => n != null),
+    }
+  })()
+
   // Never negative: the best available lineup cannot score less than the one
   // already set, and a rounding error that says otherwise is worse than silence.
   return {
     swaps, gain: Math.max(0, optimal - current), optimal, current, decisive,
-    closeCalls: dedupe(closeCalls),
+    closeCalls: dedupe(closeCalls), settled,
   }
 }

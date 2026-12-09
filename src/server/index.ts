@@ -42,6 +42,7 @@ import { byePlan } from './byes.js'
 import { weekGames, opponents, club, currentWeek } from './schedule.js'
 import { defenceVsPosition, describe as describeMatchup } from './dvp.js'
 import { usageReport, rising, roleFor, idpRoleFor } from './usage.js'
+import { roleShift } from './recentUse.js'
 import { posGroupOf } from './playRates.js'
 import { STATE_DIR } from './paths.js'
 import { loadLeagues } from './leagueConfig.js'
@@ -2385,6 +2386,16 @@ const server = createServer(async (req, res) => {
           sharedIndex.resolve({ name, pos: (posGroupOf(pos) ?? undefined) as any, team: team || undefined })?.id ?? null)
           .catch(() => ({ roles: new Map(), note: 'unavailable', through: 0 }))
         /*
+         * And whether each man's role still matches the projection written for
+         * him. Read for the weeks behind this one — the week being played has
+         * nothing to say about it yet — and from Sleeper rather than the snap
+         * file, because the file lands a week late and the week that matters is
+         * always the most recent one.
+         */
+        const shifts = await roleShift(season, week - 1, (name, pos, team) =>
+          sharedIndex.resolve({ name, pos: pos as any, team: team || undefined })?.id ?? null)
+          .catch(() => ({ rows: new Map(), note: 'unavailable', through: 0 }))
+        /*
          * Who each receiver draws. RotoBaller's chart where one has been read
          * in for the week — a score for every receiver in the league — and
          * otherwise the handful of upgrades and downgrades its column names.
@@ -2449,6 +2460,10 @@ const server = createServer(async (req, res) => {
           p.role = role?.share ?? null
           p.roleWeeks = role?.weeks ?? null
           p.roleOf = role ? (defender ? 'snaps' : 'touches') : null
+          const shift = shifts.rows.get(p.id)
+          p.roleGone = shift?.gone ?? false
+          p.roleSlipping = shift?.slipping ?? false
+          p.roleNote = shift?.note ?? null
           p.coverage = coverage.get(p.id) ?? null
         }
         ;(roster as any).ranksAt = ranks.at
@@ -2508,6 +2523,8 @@ const server = createServer(async (req, res) => {
             injuryStatus: p.injuryStatus, starter: p.starter,
             weekRank: p.weekRank ?? null, dvpRank: p.dvpRank ?? null,
             role: p.role ?? null, roleOf: p.roleOf ?? null,
+            // His club has taken the job the projection was written for.
+            roleGone: !!p.roleGone,
             // His club is away this week, so no projection of his applies.
             onBye: p.byeWeek != null && p.byeWeek === week,
             // Kicked off means settled: no move can reach him now.
@@ -2538,9 +2555,26 @@ const server = createServer(async (req, res) => {
             // Why a consensus rank may be low: the card cannot make the point
             // about a questionable man's ranking without knowing he is one.
             injuryStatus: p.injuryStatus ?? null,
+            roleGone: !!p.roleGone,
+            roleSlipping: !!p.roleSlipping,
+            roleNote: p.roleNote ?? null,
             coverage: p.coverage ?? null,
           }
         }
+        /** One swap, with the evidence for both halves of it. */
+        const asSwap = (sw: (typeof advice)['swaps'][number]) => ({
+          in: {
+            id: sw.in.id, name: sw.in.name, pos: sw.in.pos,
+            projected: sw.in.projected, ...evidence(sw.in.id),
+          },
+          out: sw.out && {
+            id: sw.out.id, name: sw.out.name, pos: sw.out.pos,
+            projected: sw.out.projected, injuryStatus: sw.out.injuryStatus,
+            ...evidence(sw.out.id),
+          },
+          slot: sw.slot, gain: sw.gain, reason: sw.reason, close: sw.close,
+          unknownOut: sw.unknownOut ?? false,
+        })
         ;(roster as any).advice = {
           gain: advice.gain,
           decisive: advice.decisive,
@@ -2597,19 +2631,22 @@ const server = createServer(async (req, res) => {
            * there, and something disagrees with it constantly.
            */
           .filter((c) => c.tight || reopens(c.split, c.alternative.name)),
-          swaps: advice.swaps.filter((sw) => sw.gain > 0.05).map((sw) => ({
-            in: {
-              id: sw.in.id, name: sw.in.name, pos: sw.in.pos,
-              projected: sw.in.projected, ...evidence(sw.in.id),
-            },
-            out: sw.out && {
-              id: sw.out.id, name: sw.out.name, pos: sw.out.pos,
-              projected: sw.out.projected, injuryStatus: sw.out.injuryStatus,
-              ...evidence(sw.out.id),
-            },
-            slot: sw.slot, gain: sw.gain, reason: sw.reason, close: sw.close,
-            unknownOut: sw.unknownOut ?? false,
-          })),
+          swaps: advice.swaps.filter((sw) => sw.gain > 0.05).map(asSwap),
+          /*
+           * The version of the same advice that is not waiting on a practice
+           * report. Carried whole rather than folded into the swaps above,
+           * because it is a different lineup and not a weaker reading of this
+           * one — the manager picks which of the two he is willing to field.
+           */
+          settled: advice.settled && {
+            gain: advice.settled.gain,
+            empty: advice.settled.empty,
+            waitingOn: advice.settled.waitingOn.map((c) => ({
+              id: c.id, name: c.name, pos: c.pos,
+              projected: c.projected, injuryStatus: c.injuryStatus,
+            })),
+            swaps: advice.settled.swaps.filter((sw) => sw.gain > 0.05).map(asSwap),
+          },
         }
       }
     }
