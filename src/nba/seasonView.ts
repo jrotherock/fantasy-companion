@@ -33,7 +33,16 @@ export interface NextWeek {
 }
 
 /** This week's adds used up: a weekly limit reached (pending claims count, as Yahoo counts them). */
-export const addsGone = (v: Pick<SeasonView, 'budget'>) => !!v.budget?.week && v.budget.week.used >= v.budget.week.max
+/** The season's adds all spent (Hoops caps them at 120): none until next season. */
+export const seasonAddsGone = (v: Pick<SeasonView, 'budget'>) => !!v.budget?.season && v.budget.season.used >= v.budget.season.max
+/** No add can be made: this week's are spent, or the season's. */
+export const addsGone = (v: Pick<SeasonView, 'budget'>) => seasonAddsGone(v) || (!!v.budget?.week && v.budget.week.used >= v.budget.week.max)
+/** Why no add can be made, and when that ends: "No adds left this week (4 of 4): they reset Mon, Dec 14". */
+export function addsGoneWords(v: Pick<SeasonView, 'budget' | 'week'>): string {
+  const b = v.budget!
+  if (seasonAddsGone(v)) return `No adds left this season (${b.season!.used} of ${b.season!.max})`
+  return `No adds left this week (${b.week!.used} of ${b.week!.max}): they reset ${v.week ? dayLong(addDays(v.week.end, 1)) : 'next week'}`
+}
 
 /** The league's rankings: the best by each window, mine and who has each. */
 export interface Rankings {
@@ -219,7 +228,7 @@ export function buildSeasonView(league: SeasonLeague & { myTeamId?: string | nul
     addPlan: addPlan(picks, budget, world.today, week?.end ?? null),
     verdict: null, weekPlan, ilSwap, weekVerdict: null,
     rankings: rankingsOf(ctx, snap, me.id), risers,
-    nextWeek: addsLeft === 0 && budget?.week ? nextWeekPlan(league, snap, world, me.id, punts, budget.week.max) : null,
+    nextWeek: addsLeft === 0 && budget?.week && !seasonAddsGone({ budget }) ? nextWeekPlan(league, snap, world, me.id, punts, budget.week.max) : null,
     market: { sell: [...market.values()].filter((m) => m.kind === 'sell'), buy: [...market.values()].filter((m) => m.kind === 'buy').slice(0, MARKET_SHOWN) },
     lineupWatch: lineupWatchOf(ctx, lineup, punts),
     claims: claimsOf(ctx, snap, me.id),
@@ -379,15 +388,19 @@ export function seasonTile(v: SeasonView, now: number): SeasonTile {
   }
   const swing = w?.odds ? w.odds.races.filter((r) => r.state === 'swing').map((r) => CAT_WORD[r.cat]) : []
   // The Adds screen's verdict, word for word, so the tile and the screen name the same move.
-  const vd = v.verdict
+  // Out of adds: no add to tell of until they reset (2026-12-13: Public spent its four by the first Friday of the
+  // NBA Cup's joined fortnight, and the tile kept saying to add); the Adds screen plans the reset.
+  const gone = addsGone(v)
+  const vd = gone ? null : v.verdict
   if (vd && vd.level !== 'none') {
     return { ...base, urgency: vd.level === 'do' ? 'soon' : 'watch', action: vd.kind === 'stream' ? 'Stream' : vd.level === 'do' ? 'Pick up' : 'Worth a look', why: `${vd.headline}${vd.when ? ` — ${vd.when}` : ''}${vd.reasons[0] ? ` · ${vd.reasons[0]}` : ''}`, score }
   }
   const worse = v.news.find((n) => n.whose === 'mine' && n.kind === 'worse')
   if (worse) return { ...base, urgency: 'watch', action: 'News', why: worse.headline, score }
   if (score?.win != null && score.win > 0.25 && score.win < 0.75) {
-    return { ...base, urgency: 'watch', action: 'Close week', why: swing.length ? `In play: ${swing.join(', ')}` : 'A close week', score }
+    return { ...base, urgency: 'watch', action: 'Close week', why: `${swing.length ? `In play: ${swing.join(', ')}` : 'A close week'}${gone ? ` · ${addsGoneWords(v)}` : ''}`, score }
   }
+  if (gone) return { ...base, urgency: 'quiet', action: 'Out of adds', why: addsGoneWords(v), score }
   return { ...base, urgency: 'quiet', action: 'Nothing to do', why: w ? `Week ${w.week}` : 'Between weeks', score }
 }
 
@@ -514,10 +527,9 @@ export function weekVerdictOf(v: SeasonView): WeekVerdict | null {
   const w = p.winBefore
   const chance: WeekVerdict['chance'] = w < 0.15 ? 'long shot' : w < 0.35 ? 'uphill' : w <= 0.65 ? 'in play' : w < 0.9 ? 'ahead' : 'nearly won'
   if (addsGone(v)) {
-    const reset = v.week ? dayLong(addDays(v.week.end, 1)) : 'next week'
     return {
       level: 'none', chance, winBefore: p.winBefore, winAfter: p.winBefore, moves: [], activations: [], season: null, races: [], aligned: false,
-      headline: `No adds left this week (${v.budget!.week!.used} of ${v.budget!.week!.max}): they reset ${reset}`,
+      headline: addsGoneWords(v),
     }
   }
   const gain = p.winAfter - p.winBefore
@@ -535,6 +547,8 @@ export function weekVerdictOf(v: SeasonView): WeekVerdict | null {
 
 export function verdictOf(v: SeasonView): Verdict | null {
   if (v.phase !== 'season') return null
+  // The season's adds spent: nothing to add, ever again this season.
+  if (seasonAddsGone(v)) return { level: 'none', kind: null, when: null, season: null, week: null, confidence: null, moves: [], headline: addsGoneWords(v), reasons: [] }
   const cats = v.league.scoring === 'categories'
   const holds = (c: Verdict['confidence']) => c?.holds ?? 0
   const step = v.addPlan?.steps.find((st) => st.season != null) ?? null
@@ -572,7 +586,7 @@ export function verdictOf(v: SeasonView): Verdict | null {
     const back = (d: string | null) => (d ? `back about ${new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}` : 'no return date')
     const other = sw.options.find((o) => o.drop !== sw.drop)
     return {
-      level: 'do', kind: 'season', when: sw.waiver ? 'claim now' : 'now', season: sw.seasonWins, week: null, confidence: null,
+      level: 'do', kind: 'season', when: reset ? `${dayLong(reset)}, when your adds reset` : sw.waiver ? 'claim now' : 'now', season: sw.seasonWins, week: null, confidence: null,
       headline: `Drop ${sw.dropName} from IL, move ${sw.toIlName} to IL, add ${sw.name}`,
       moves: [{ add: sw.add, name: sw.name, drop: sw.drop, dropName: sw.dropName, waiver: sw.waiver }],
       reasons: [

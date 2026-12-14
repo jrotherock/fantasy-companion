@@ -1213,6 +1213,32 @@ test("out of adds: the week says so, the season's move waits for the reset, noth
   assert.ok(n.plan && n.plan.moves.length > 0)
   for (const m of n.plan!.moves) { assert.ok(m.from >= '2026-11-23', m.name); assert.ok(v.players[m.add]?.name) }
   assert.ok(n.pickups.every((p) => p.kind !== 'stream'))
+  // Home: the tile tells of no add while none can be made (2026-12-13: Public's said "Pick up" with 4 of 4 used).
+  const now = Date.parse(`${today}T20:00:00Z`)
+  const bare = (x: SeasonView) => ({ ...x, lineup: null, tomorrow: null, news: [] })
+  assert.equal(seasonTile(bare(open), now).action, open.verdict!.level === 'do' ? 'Pick up' : 'Worth a look', 'with adds left it does')
+  const t = seasonTile(bare(v), now)
+  assert.ok(!['Pick up', 'Worth a look', 'Stream'].includes(t.action), t.action)
+  assert.doesNotMatch(t.why, /^Add /)
+  assert.match(t.why, /No adds left this week \(10 of 10\): they reset Mon, Nov 23/)
+  // An IL swap waits for the reset too (Public, 2026-12-13: "Drop Mark Williams from IL… add Saddiq Bey — now").
+  const sw = { drop: 'd', dropName: 'D', dropBack: null, toIl: 't', toIlName: 'T', toIlBack: null, add: 'a', name: 'A', seasonWins: 5, waiver: false }
+  assert.equal(verdictOf({ ...open, ilSwap: { ...sw, options: [] } })!.when, 'now')
+  assert.equal(verdictOf({ ...v, ilSwap: { ...sw, options: [] } })!.when, 'Mon, Nov 23, when your adds reset')
+  // The season's adds spent (Hoops caps them): nothing to add, no reset to wait for, no next week planned.
+  const spent = { ...open, budget: { ...open.budget!, season: { used: 120, max: 120 } } }
+  assert.equal(verdictOf(spent)!.level, 'none')
+  assert.equal(verdictOf(spent)!.headline, 'No adds left this season (120 of 120)')
+  assert.match(seasonTile(bare(spent), now).why, /No adds left this season \(120 of 120\)$/)
+  // A week not close: the tile says only that.
+  const calm = (x: SeasonView) => ({ ...bare(x), week: { ...x.week!, odds: { ...x.week!.odds!, win: 0.9 } } })
+  assert.deepEqual([seasonTile(calm(spent), now).action, seasonTile(calm(spent), now).why], ['Out of adds', 'No adds left this season (120 of 120)'])
+  assert.deepEqual(pickupAlerts(spent, ''), [])
+  // Spent for the season in a real view: this week's are gone too, and there is no next week to plan adds for.
+  const allSpent = buildSeasonView(hoops, { ...used(hoops.adds.perWeek!), rosters: used(hoops.adds.perWeek!).rosters.map((r) => (r.team.id === hoops.myTeamId ? { ...r, team: { ...r.team, moves: 100 } } : r)) }, world(today))
+  assert.deepEqual(allSpent.budget!.season, { used: 100, max: 100 })
+  assert.equal(allSpent.nextWeek, null)
+  assert.equal(allSpent.weekVerdict!.headline, 'No adds left this season (100 of 100)')
 })
 
 test('a lineup move only puts a player in a seat he is eligible for, moving a starter along first where it must (2026-11-29)', () => {

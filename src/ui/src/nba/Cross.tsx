@@ -77,6 +77,8 @@ export function NbaMoves({ views, open }: { views: SeasonView[]; open: (id: stri
       </div>
       {live.map((v) => {
         const b = v.budget
+        // Out of adds, this week's or the season's: no add to suggest until they reset (2026-12-13).
+        const gone = !!b && ((!!b.season && b.season.used >= b.season.max) || (!!b.week && b.week.used >= b.week.max))
         return (
           <section key={v.league.id} className="nl-sect">
             <h2 className="nl-h"><button className="nl-link nl-lg" onClick={() => open(v.league.id)}>{v.league.label} ›</button>
@@ -84,14 +86,15 @@ export function NbaMoves({ views, open }: { views: SeasonView[]; open: (id: stri
             </h2>
             {seg === 'Adds' && (
               <>
-                {!v.pickups.length && <div className="nl-none">Nothing on the wire worth an add.</div>}
-                {v.pickups.slice(0, 4).map((p, i) => (
+                {gone && <div className="nl-none">{v.weekVerdict?.headline ?? 'No adds left'}.{v.nextWeek ? <> <button className="nl-link" onClick={() => open(v.league.id)}>Next week's adds ›</button></> : null}</div>}
+                {!gone && !v.pickups.length && <div className="nl-none">Nothing on the wire worth an add.</div>}
+                {!gone && v.pickups.slice(0, 4).map((p, i) => (
                   <div key={p.add} className={`nl-pick${p.kind === 'stream' && b && i >= b.forStreams ? ' over' : ''}`}>
                     <div className="nl-pickh"><span className={`nl-kind ${p.kind}`}>{p.kind}</span><b>Add {p.name}</b> <span className="nl-dim">{p.team} · {p.positions.join('/')}</span>{p.waiver && <span className="nl-stat questionable">waivers</span>}</div>
                     <div className="nl-pickd">{p.dropName && <>Drop {p.dropName} · </>}{p.why} · win {pct(p.winBefore)} → {pct(p.winAfter)}</div>
                   </div>
                 ))}
-                {b && <p className="nl-note">{b.note}</p>}
+                {b && !gone && <p className="nl-note">{b.note}</p>}
               </>
             )}
             {seg === 'Trades' && (
