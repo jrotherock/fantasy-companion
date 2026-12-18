@@ -433,6 +433,19 @@ function DefenceRank({ p }: { p: { dvpRank?: number | null; dvpOf?: number | nul
 }
 
 /** A guillotine week: my place among the survivors by projection, and the cushion over the lowest. */
+/**
+ * A season with nothing left to play. Every one of these used to look like a
+ * league whose scoreline had not been read yet, because that is the same
+ * absence on the board: no matchup.
+ */
+interface Outcome {
+  kind: 'won' | 'bye' | 'eliminated'
+  week: number | null
+  place?: number | null
+  of?: number | null
+  at: number
+}
+
 interface Chop {
   week: number | null; place: number; of: number
   projected: number | null; points: number | null
@@ -461,6 +474,7 @@ interface Tile {
   chop?: Chop | null
   /** Cut from a guillotine league: the season is over here. */
   chopped?: { week: number | null } | null
+  outcome?: Outcome | null
   startsWeek?: number | null
 }
 interface Why { note: string | null; headline: string | null; link: string | null }
@@ -618,6 +632,7 @@ interface Detail {
   guillotine?: Chop | null
   /** Cut from a guillotine league: when it happened, and the season is over. */
   chopped?: { week: number | null; at: number } | null
+  outcome?: Outcome | null
   /** A league found through the API that has not played its first week. */
   startsWeek?: number | null
   /** Record against the draw, and against the whole league. Null until there are weeks. */
@@ -915,7 +930,8 @@ function LeagueCard({ t, onOpen, mark, close }: {
      * season worth looking back at, and a card that vanished would read as
      * the app having lost it.
      */
-    <button className={`ck tap ${t.urgency}${t.chopped ? ' chopped' : ''}`}
+    <button className={`ck tap ${t.urgency}${t.chopped || t.outcome ? ' chopped' : ''}${
+      t.outcome?.kind === 'won' ? ' won' : ''}`}
       onClick={onOpen} style={leagueStyle(t.id)}>
       <div className="ckhead">
         {/*
@@ -1291,6 +1307,51 @@ function League({ id, onBack }: { id: string; onBack: () => void }) {
         </div>
       )}
 
+      {/*
+        * Or over, in one of the three other ways a week can have no game in
+        * it. Said in the same place and the same voice as a cut, because the
+        * consequence for everything below is identical: it is a squad kept
+        * for the record rather than a lineup to set.
+        */}
+      {d.outcome && (
+        <div className={`ckchopped ${d.outcome.kind}`}>
+          {d.outcome.kind === 'won' ? (
+            <>
+              <b>You won this league.</b>
+              <em>
+                Last team standing — there is nobody left to cut. The squad
+                below is the one that finished it.
+              </em>
+            </>
+          ) : d.outcome.kind === 'bye' ? (
+            <>
+              <b>
+                Through to the next round
+                {d.outcome.place != null ? ` as the ${ordinal(d.outcome.place)} seed` : ''}.
+              </b>
+              <em>
+                No game in week {d.outcome.week} — the bye is why there is no
+                opponent below. Nothing to set until the next round is drawn.
+              </em>
+            </>
+          ) : (
+            <>
+              <b>
+                Season over
+                {d.outcome.place != null && d.outcome.of != null
+                  ? ` — ${ordinal(d.outcome.place)} of ${d.outcome.of}`
+                  : ''}.
+              </b>
+              <em>
+                You missed the playoffs, so there is no week {d.outcome.week}{' '}
+                game. Everything below is the roster as it finished, kept for
+                the record rather than as advice.
+              </em>
+            </>
+          )}
+        </div>
+      )}
+
       {/* The row stays — lineup, worst bye and when this was last seen are
           facts worth having at a glance. Only designations leave it, because
           the callout above now says that, and saying it twice in two voices
@@ -1372,7 +1433,7 @@ function League({ id, onBack }: { id: string; onBack: () => void }) {
         * you had to notice. They are one question: is there anything to do
         * here? Asked once, at the top, in the only place a glance lands.
         */}
-      {!d.chopped && !!d.needs?.length && (
+      {!d.chopped && !d.outcome && !!d.needs?.length && (
         <div className={`ckneeds ${d.needs.some((n) => n.consequence >= 80) ? 'urgent' : ''}`}>
           <div className="ckneedsh">
             {d.needs.length === 1 ? 'One thing needs you' : `${d.needs.length} things need you`}
@@ -1416,12 +1477,12 @@ function League({ id, onBack }: { id: string; onBack: () => void }) {
           mounted. */}
       {/* No start/sit for a team that has been cut: there is no lineup left
           to set, and the optimiser would happily rank the dead. */}
-      {!d.chopped && d.roster?.advice &&
+      {!d.chopped && !d.outcome && d.roster?.advice &&
         (d.roster.advice.swaps.length > 0 ||
           (d.roster.advice.closeCalls?.length ?? 0) > 0) && (
         <Advice advice={d.roster.advice} />
       )}
-      {d.guillotine && <Survival c={d.guillotine} live={!!d.matchup?.started} />}
+      {d.guillotine && !d.outcome && <Survival c={d.guillotine} live={!!d.matchup?.started} />}
       {d.matchup && (
         <>
           <div className="cksect">

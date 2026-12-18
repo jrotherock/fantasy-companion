@@ -406,6 +406,24 @@ async function gatherAlerts(): Promise<Alert[]> {
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)
       if (!detail?.roster) continue
+      /*
+       * Nothing to raise about a league with nothing left to play.
+       *
+       * The home screen already dropped these marks, but only the marks — the
+       * push path reads the roster for itself, so a league you were cut from
+       * in week 11 went on spending the week's alert budget on a starter it
+       * found ruled out in the squad Yahoo released. A team knocked out of
+       * the playoffs is worse, because its lineup is intact and every rule
+       * has something to say about it.
+       *
+       * Cleared rather than left: these maps are what the screens read, and a
+       * stale entry outlives the round that wrote it.
+       */
+      if (detail.chopped || detail.outcome) {
+        outstanding.delete(l.id)
+        closeCallCount.delete(l.id)
+        continue
+      }
       const yahooId = String(l.leagueKey).split('.').pop() ?? ''
       const kicks = l.feed === 'sleeper' ? {} : (yahooRoster.rosterFor(yahooId)?.kickoff ?? {})
       /*
@@ -1574,7 +1592,10 @@ const server = createServer(async (req, res) => {
      * every other league too.
      */
     for (const t of tiles) {
-      if (!t.chopped) continue
+      // The same for one that is over: knocked out, on a bye, or won. The
+      // rules pass reads a perfectly good lineup and counts jobs to do for a
+      // week nobody is playing.
+      if (!t.chopped && !t.outcome) continue
       delete marks[t.id]
       delete close[t.id]
       closeCallCount.delete(t.id)
@@ -3236,6 +3257,14 @@ const server = createServer(async (req, res) => {
        */
       chopped: l.feed === 'sleeper' ? null
         : yahooLeague.choppedOut(String(l.leagueKey).split('.').pop() ?? ''),
+      /*
+       * And the other three ways a season ends with no game on the board —
+       * knocked out, through on a bye, or the last team standing. Read for
+       * the same reason: everything below is a lineup for a week that is not
+       * being played.
+       */
+      outcome: l.feed === 'sleeper' ? null
+        : yahooLeague.outcomeFor(String(l.leagueKey).split('.').pop() ?? ''),
       /** A league found through the API that has not played its first week yet. */
       startsWeek: (l as any).startWeek != null && week < (l as any).startWeek ? (l as any).startWeek : null,
       needs: leagueNeeds(l, roster, waivers, {

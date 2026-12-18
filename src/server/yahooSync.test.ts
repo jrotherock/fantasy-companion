@@ -59,7 +59,7 @@ test('a league nobody configured gets a config, and says when it starts', () => 
 test('a stat Yahoo renumbered is not scored as whatever now holds its number', () => {
   const scoring = S.scoringFrom({
     positions: [], faab: false, waiverType: null, waiverRule: null, waiverDays: null,
-    draftTime: null, playoffStartWeek: null,
+    draftTime: null, playoffStartWeek: null, playoffTeams: null,
     scored: [
       { id: '11', name: 'Receptions', group: 'O', value: 0.5 },
       { id: '12', name: 'Sack', group: 'DP', value: 6 },

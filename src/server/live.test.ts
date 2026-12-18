@@ -438,3 +438,59 @@ test('the same margin is worth more the less there is left to play', () => {
 test('trailing is the mirror of leading', () => {
   assert.ok(Math.abs((1 - winChance(9, 3, 3)) - winChance(-9, 3, 3)) < 0.001)
 })
+
+/*
+ * A league with nothing left to play. See `outcomeFor`: a cut, a knockout, a
+ * bye and a title all look to the board like a week with no game in it.
+ */
+test('a season that is over sorts below every season still going', () => {
+  const tile = (urgency: any, extra: any = {}) => ({
+    urgency, score: null, draft: null, chopped: null, outcome: null, ...extra,
+  })
+  const tiles = [
+    { name: 'won', ...tile('quiet', { outcome: { kind: 'won' } }) },
+    { name: 'fix lineup', ...tile('act') },
+    { name: 'knocked out', ...tile('quiet', { outcome: { kind: 'eliminated' } }) },
+    { name: 'quiet week', ...tile('quiet') },
+    { name: 'chopped', ...tile('quiet', { chopped: { week: 11 } }) },
+    { name: 'on a bye', ...tile('quiet', { outcome: { kind: 'bye' } }) },
+  ]
+  const order = [...tiles].sort(tileOrder).map((t) => t.name)
+  assert.deepEqual(order.slice(0, 2), ['fix lineup', 'quiet week'])
+  assert.deepEqual(order.slice(2).sort(),
+    ['chopped', 'knocked out', 'on a bye', 'won'],
+    'all four are below both, and nothing among them outranks another')
+})
+
+test('no mark reopens a league with nothing left to play', () => {
+  /*
+   * The rules pass reads the roster as it stands and finds something to say
+   * about every one of these — a starter ruled out in the squad Yahoo
+   * released after a cut, or a perfectly good lineup for a week nobody is
+   * playing. Marked, they counted jobs to do into the badge over every other
+   * league too.
+   */
+  for (const state of [
+    { chopped: { week: 11 } },
+    { outcome: { kind: 'eliminated' } },
+    { outcome: { kind: 'bye' } },
+    { outcome: { kind: 'won' } },
+  ] as any[]) {
+    const tiles: any[] = [
+      { id: 'a', urgency: 'quiet', action: 'Season over', why: 'Finished 7th of 12.', ...state },
+    ]
+    foldMarks(tiles, { a: { count: 1, first: '12.4 points on your bench — A League' } },
+      { a: { n: 1, first: 'p or q' } })
+    assert.equal(tiles[0].action, 'Season over', JSON.stringify(state))
+    assert.equal(tiles[0].urgency, 'quiet', JSON.stringify(state))
+  }
+})
+
+test('a league still being played is still marked', () => {
+  // The guard must not swallow every quiet tile along with the finished ones.
+  const tiles: any[] = [
+    { id: 'a', urgency: 'quiet', action: 'Nothing to do', why: '13 rostered.', chopped: null, outcome: null },
+  ]
+  foldMarks(tiles, { a: { count: 1, first: '12.4 points on your bench — A League' } }, {})
+  assert.equal(tiles[0].action, 'Check one thing')
+})

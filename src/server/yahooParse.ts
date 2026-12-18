@@ -400,6 +400,13 @@ export interface YSettings {
   waiverDays: number | null
   draftTime: number | null
   playoffStartWeek: number | null
+  /**
+   * How many teams make the playoffs, which is the only way to read a week
+   * with no game in it. Once the bracket starts, a team not drawn has either
+   * a bye or a finished season, and those are the same absence on the
+   * scoreboard — the seed against this is what separates them.
+   */
+  playoffTeams: number | null
 }
 
 export function parseSettings(body: Record<string, any>): YSettings | null {
@@ -437,5 +444,6 @@ export function parseSettings(body: Record<string, any>): YSettings | null {
     waiverDays: num(s.waiver_time),
     draftTime: draft == null ? null : draft * 1000,
     playoffStartWeek: num(s.playoff_start_week),
+    playoffTeams: num(s.num_playoff_teams),
   }
 }

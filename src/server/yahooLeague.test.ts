@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 process.env.STATE_DIR = mkdtempSync(join(tmpdir(), 'ff-league-'))
-const { record, forLeague, squadsFor, choppedOut, chopFor } = await import('./yahooLeague.js')
+const { record, forLeague, squadsFor, choppedOut, chopFor, outcomeFor } = await import('./yahooLeague.js')
 
 const squad = (teamId: string, manager: string) => ({
   teamId, manager,
@@ -66,9 +66,36 @@ test('an empty squad beside full ones, in a guillotine league, is a chop', () =>
     yahooLeagueId: 'C1', myTeamId: '1', guillotine: true,
     squads: [empty('1', 'Me'), squad('2', 'Rival'), squad('3', 'Other')],
     standings: [standing('2', false), standing('3', false)],
-    current: { week: 13 } as any,
+    // Read in week 15, two weeks after the week it actually happened in.
+    current: { week: 15 } as any,
+    weeks: [
+      { week: 12, teams: [{ teamId: '1', points: 88.4 }, { teamId: '2', points: 101.2 }] },
+      { week: 13, teams: [{ teamId: '1', points: 71.6 }, { teamId: '2', points: 96.0 }] },
+      { week: 14, teams: [{ teamId: '2', points: 94.5 }, { teamId: '3', points: 90.1 }] },
+    ],
   })
-  assert.deepEqual(choppedOut('C1')?.week, 13)
+  assert.ok(choppedOut('C1'))
+  /*
+   * The week it happened in, not the week being read. It used to report
+   * `current.week`, so a banner raised in week 13 announced a fresh disaster
+   * every Tuesday after it.
+   */
+  assert.equal(choppedOut('C1')!.week, 13)
+})
+
+test('and where nothing says which week it was, it says nothing', () => {
+  // A null week is left out of every sentence that would carry it, which is
+  // the right outcome — unlike a confident wrong number.
+  record({
+    yahooLeagueId: 'C1b', myTeamId: '1', guillotine: true,
+    squads: [empty('1', 'Me'), squad('2', 'Rival')],
+    standings: [standing('2', false)],
+    current: { week: 15 } as any,
+    // Yahoo keeps listing a chopped team at nothing, which dates nothing.
+    weeks: [{ week: 14, teams: [{ teamId: '1', points: 0 }, { teamId: '2', points: 94.5 }] }],
+  })
+  assert.ok(choppedOut('C1b'))
+  assert.equal(choppedOut('C1b')!.week, null)
 })
 
 test('and chopFor cannot say it, which is why this exists', () => {
@@ -119,4 +146,181 @@ test('a guillotine league whose standings are unread says nothing either way', (
     squads: [empty('1', 'Me'), squad('2', 'Rival')],
   })
   assert.equal(choppedOut('C5'), null)
+})
+
+/*
+ * A season that is over, and how. Every one of these looked to the app like a
+ * league whose scoreline had not been read yet — see `outcomeFor`.
+ */
+const settings = (playoffStartWeek: number | null, playoffTeams: number | null) => ({
+  positions: [], scored: [], faab: true, waiverType: null, waiverRule: null,
+  waiverDays: null, draftTime: null, playoffStartWeek, playoffTeams,
+})
+const seeded = (teamId: string, mine: boolean, rank: number) =>
+  ({ ...standing(teamId, mine), rank })
+
+test('the last team standing in a guillotine league has won it', () => {
+  /*
+   * The mirror of a chop, and the state the board had no word for: it went on
+   * reading "Survival risk · 1st of 2" off the final it had already won, and
+   * once Yahoo released the runner-up it would have read "On the block · 1st
+   * of 1", because the lowest of one survivor is also the highest.
+   */
+  record({
+    yahooLeagueId: 'W1', myTeamId: '1', guillotine: true,
+    squads: [squad('1', 'Me'), empty('2', 'Runner up'), empty('3', 'Chopped')],
+    standings: [standing('1', true)],
+    current: { week: 15 } as any,
+  })
+  assert.deepEqual(outcomeFor('W1')?.kind, 'won')
+  assert.equal(outcomeFor('W1')!.week, 15)
+})
+
+test('holding the only roster read so far is not winning anything', () => {
+  // A league-wide read that came back empty would otherwise crown whoever was
+  // read first — the same trap `choppedOut` is written around.
+  record({
+    yahooLeagueId: 'W2', myTeamId: '1', guillotine: true,
+    squads: [squad('1', 'Me')],
+    standings: [standing('1', true)],
+    current: { week: 15 } as any,
+  })
+  assert.equal(outcomeFor('W2'), null)
+})
+
+test('a read that came back empty for everybody has not crowned anyone', () => {
+  /*
+   * The same trap `choppedOut` is written around, from the other side. Every
+   * squad empty is a read that failed, not a league with one man left in it —
+   * and without asking whether my own roster survived, a failed read declares
+   * a title.
+   */
+  record({
+    yahooLeagueId: 'W4', myTeamId: '1', guillotine: true,
+    squads: [empty('1', 'Me'), empty('2', 'Rival'), empty('3', 'Other')],
+    standings: [standing('1', true)],
+    current: { week: 15 } as any,
+  })
+  assert.equal(outcomeFor('W4'), null)
+})
+
+test('a rival still holding a roster means it is not over', () => {
+  record({
+    yahooLeagueId: 'W3', myTeamId: '1', guillotine: true,
+    squads: [squad('1', 'Me'), squad('2', 'Rival'), empty('3', 'Chopped')],
+    standings: [standing('1', true), standing('2', false)],
+    current: { week: 15 } as any,
+  })
+  assert.equal(outcomeFor('W3'), null)
+})
+
+test('a seed inside the bracket with no game is through, not out', () => {
+  /*
+   * Second of twelve with six berths: the reason there is no game is that the
+   * first round is being played without him. The board was offering 15.2
+   * points of lineup changes for a week he does not score in.
+   */
+  record({
+    yahooLeagueId: 'B1', myTeamId: '1',
+    squads: [squad('1', 'Me')],
+    standings: [seeded('1', true, 2), seeded('2', false, 3), seeded('3', false, 4)],
+    settings: settings(15, 6) as any,
+    current: { week: 15, pairs: [['2', '3']] } as any,
+  })
+  const out = outcomeFor('B1')!
+  assert.equal(out.kind, 'bye')
+  assert.equal(out.week, 15)
+  assert.equal(out.place, 2)
+})
+
+test('a seed outside it with no game has finished the season', () => {
+  // Seventh of twelve with six berths. It was still being told its only
+  // quarterback was questionable with no cover.
+  record({
+    yahooLeagueId: 'E1', myTeamId: '1',
+    squads: [squad('1', 'Me')],
+    standings: [seeded('1', true, 7), seeded('2', false, 1), seeded('3', false, 2)],
+    settings: settings(15, 6) as any,
+    current: { week: 15, pairs: [['2', '3']] } as any,
+  })
+  const out = outcomeFor('E1')!
+  assert.equal(out.kind, 'eliminated')
+  assert.equal(out.place, 7)
+  assert.equal(out.of, 3)
+})
+
+test('a team that was drawn this week has a game, whatever its seed', () => {
+  record({
+    yahooLeagueId: 'E2', myTeamId: '1',
+    squads: [squad('1', 'Me')],
+    standings: [seeded('1', true, 7), seeded('2', false, 1)],
+    settings: settings(15, 6) as any,
+    current: { week: 15, pairs: [['1', '2']] } as any,
+  })
+  assert.equal(outcomeFor('E2'), null)
+})
+
+test('before the bracket starts, not being drawn is a scoreboard nobody read', () => {
+  // Which is most leagues most of the time, and the state this must not
+  // mistake for a season ending.
+  record({
+    yahooLeagueId: 'E3', myTeamId: '1',
+    squads: [squad('1', 'Me')],
+    standings: [seeded('1', true, 7), seeded('2', false, 1)],
+    settings: settings(15, 6) as any,
+    current: { week: 14, pairs: [['2', '3']] } as any,
+  })
+  assert.equal(outcomeFor('E3'), null)
+})
+
+test('a scoreboard with no pairs in it at all is unread, not a week nobody plays', () => {
+  record({
+    yahooLeagueId: 'E4', myTeamId: '1',
+    squads: [squad('1', 'Me')],
+    standings: [seeded('1', true, 7)],
+    settings: settings(15, 6) as any,
+    current: { week: 15, pairs: [] } as any,
+  })
+  assert.equal(outcomeFor('E4'), null)
+})
+
+test('a first-round bye Yahoo draws as a one-sided matchup is still a bye', () => {
+  /*
+   * Yahoo lists the man on a bye as a matchup with one side in it, so he is in
+   * the week's teams and in nobody's pair. Read against the teams he has a
+   * game; read against the pairs, which is the question, he does not.
+   */
+  record({
+    yahooLeagueId: 'B2', myTeamId: '1',
+    squads: [squad('1', 'Me')],
+    standings: [seeded('1', true, 1), seeded('2', false, 4), seeded('3', false, 5)],
+    settings: settings(15, 6) as any,
+    current: {
+      week: 15,
+      sides: [{ teamId: '1' }, { teamId: '2' }, { teamId: '3' }],
+      pairs: [['2', '3']],
+    } as any,
+  })
+  assert.equal(outcomeFor('B2')?.kind, 'bye')
+})
+
+test('without the berths or the seed it says neither rather than the wrong one', () => {
+  for (const [label, s, rank] of [
+    ['no berth count', settings(15, null), 2],
+    ['no seed', settings(15, 6), null],
+    ['no bracket week', settings(null, 6), 2],
+  ] as const) {
+    record({
+      yahooLeagueId: 'U1', myTeamId: '1',
+      squads: [squad('1', 'Me')],
+      standings: [{ ...standing('1', true), rank }, seeded('2', false, 3)],
+      settings: s as any,
+      current: { week: 15, pairs: [['2', '3']] } as any,
+    })
+    assert.equal(outcomeFor('U1'), null, label)
+  }
+})
+
+test('a league nobody has read has no outcome to report', () => {
+  assert.equal(outcomeFor('NEVER'), null)
 })

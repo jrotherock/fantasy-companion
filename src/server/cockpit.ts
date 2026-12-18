@@ -9,7 +9,7 @@
 import { readFileSync, statSync, existsSync } from 'node:fs'
 import type { LeagueConfig, Player, PlayerId } from '../kernel/types.js'
 import { rosterFor } from './yahooRoster.js'
-import { chopFor, choppedOut, type Chop } from './yahooLeague.js'
+import { chopFor, choppedOut, outcomeFor, type Chop, type Outcome } from './yahooLeague.js'
 import { weekGames, currentWeek } from './schedule.js'
 import { weeklyProjections, projFor } from './projections.js'
 import { brokenLineup } from './opponent.js'
@@ -102,6 +102,12 @@ export interface Tile {
    * so instead of going on reading a roster Yahoo has already released.
    */
   chopped?: { week: number | null } | null
+  /**
+   * The season is over, and how it ended. Shares the quiet treatment and the
+   * bottom of the list with `chopped`, for the same reason: there is nothing
+   * left to advise.
+   */
+  outcome?: Outcome | null
 }
 
 const HOUR = 3600000
@@ -943,6 +949,7 @@ export async function buildTiles(
     let standing: Standing | null = null
     let chop: Chop | null = null
     let chopped: { week: number | null } | null = null
+    let outcome: Outcome | null = null
     let startsWeek: number | null = null
 
     if (preDraft) {
@@ -1222,7 +1229,37 @@ export async function buildTiles(
         score = null
       }
 
-      chop = preDraft || !cap || cut ? null : chopFor(String(l.leagueKey).split('.').pop() ?? '')
+      /*
+       * Or over, which outranks every reading below it for the same reason a
+       * cut does: a lineup, a waiver hole and a chopping block are all advice,
+       * and there is nothing left to advise. Won in particular has to come
+       * before `chopFor`, which reads the final it has already won as a week
+       * still to be survived — and once Yahoo releases the runner-up's roster
+       * would read the one survivor as the lowest of them, which it also is.
+       */
+      outcome = preDraft || cut ? null : outcomeFor(String(l.leagueKey).split('.').pop() ?? '')
+      if (outcome) {
+        urgency = 'quiet'
+        score = null
+        if (outcome.kind === 'won') {
+          action = 'Won'
+          why = 'Last team standing. Nobody left to cut.'
+        } else if (outcome.kind === 'bye') {
+          action = 'Bye'
+          why = `Through to the next round${
+            outcome.place != null ? ` as the ${ordinalOf(outcome.place)} seed` : ''
+          }. No game in week ${outcome.week}.`
+        } else {
+          action = 'Season over'
+          why = outcome.place != null && outcome.of != null
+            ? `Finished ${ordinalOf(outcome.place)} of ${outcome.of} and missed the playoffs.`
+            : 'Missed the playoffs.'
+        }
+      }
+
+      chop = preDraft || !cap || cut || outcome
+        ? null
+        : chopFor(String(l.leagueKey).split('.').pop() ?? '')
       if (chop) {
         const danger = chop.place > chop.of - 3
         const where = `${ordinalOf(chop.place)} of ${chop.of}`
@@ -1304,6 +1341,7 @@ export async function buildTiles(
       standing,
       chop,
       chopped,
+      outcome,
       startsWeek,
     })
   }
@@ -1329,15 +1367,23 @@ const ascending = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1)
  * comfortable lead, and a finished week below both. Then the nearest draft. Only
  * after all three does the order fall back to how the leagues were loaded.
  */
+/**
+ * A league with nothing left to play: cut from it, knocked out of it, or won.
+ * Sorted below every league still going, and never marked.
+ */
+const over = (t: Pick<Tile, 'chopped' | 'outcome'>) => !!t.chopped || !!t.outcome
+
 export function tileOrder(
-  a: Pick<Tile, 'urgency' | 'draft' | 'score' | 'chopped'>,
-  b: Pick<Tile, 'urgency' | 'draft' | 'score' | 'chopped'>,
+  a: Pick<Tile, 'urgency' | 'draft' | 'score' | 'chopped' | 'outcome'>,
+  b: Pick<Tile, 'urgency' | 'draft' | 'score' | 'chopped' | 'outcome'>,
 ): number {
   /*
    * A league you are out of sorts below every league you are still in,
    * whatever its last urgency was. It is not a quiet week; it is finished.
+   * A bye sorts there too — it is a week with nothing to set, and the rounds
+   * still to come will raise the tile again on their own.
    */
-  return Number(!!a.chopped) - Number(!!b.chopped) ||
+  return Number(over(a)) - Number(over(b)) ||
     RANK[a.urgency] - RANK[b.urgency] ||
     ascending(a.score?.contest ?? Infinity, b.score?.contest ?? Infinity) ||
     ascending(a.draft?.inMs ?? Infinity, b.draft?.inMs ?? Infinity)
@@ -1365,9 +1411,11 @@ export function foldMarks(
     // A tile already speaking for itself is left alone: its own reading of the
     // week is closer to the roster than a headline written for a notification.
     if (t.urgency !== 'quiet') continue
-    // Nor does a mark reopen a league you have been cut from. The rules pass
-    // reads the roster Yahoo released and finds a starter ruled out in it.
-    if (t.chopped) continue
+    // Nor does a mark reopen a league with nothing left to play. The rules
+    // pass reads the roster as it stands — Yahoo's released squad after a cut,
+    // or a perfectly good lineup for a week that is not being played — and
+    // finds something to say about every one of them.
+    if (over(t)) continue
     const m = marks[t.id]
     const c = closeCalls[t.id]
     if (m) {

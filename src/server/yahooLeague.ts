@@ -183,7 +183,106 @@ export function choppedOut(
   // And somebody else still holding one is what makes this a cut rather than
   // a league-wide read that came back empty.
   if (!wide.squads.some((sq) => sq.teamId !== me && sq.players.length)) return null
-  return { week: wide.current?.week ?? null, at: wide.partsAt?.squads ?? wide.at }
+  return { week: lastPlayed(wide, me), at: wide.partsAt?.squads ?? wide.at }
+}
+
+/**
+ * The last week I scored in, which for a chopped team is the week it ended.
+ *
+ * It used to report `current.week` — the week being read, not the week it
+ * happened in — so a banner raised in week 11 went on announcing a fresh
+ * disaster every Tuesday: "you were cut in week 15" about something five
+ * weeks old. Nothing in the store records when the cut landed, and the
+ * nearest honest substitute is the last week Yahoo has me scoring in.
+ *
+ * Null rather than a guess where there is nothing to read: the screens all
+ * take a null week and simply leave the clause out, which is the right
+ * outcome. A nought is not a score for this purpose — a chopped team that
+ * Yahoo keeps listing at nothing would otherwise date the cut to whichever
+ * week was read last, which is the bug over again.
+ */
+function lastPlayed(wide: LeagueWide, teamId: string): number | null {
+  const weeks = (wide.weeks ?? [])
+    .filter((w) => w.teams.some((t) => t.teamId === teamId && t.points > 0))
+    .map((w) => w.week)
+  return weeks.length ? Math.max(...weeks) : null
+}
+
+/**
+ * A season that is over, and how.
+ *
+ * Every one of these looked to the app exactly like a league whose scoreline
+ * had not been read yet, because that is the same absence: no matchup. So it
+ * went on building lineups, raising waiver holes and pushing alerts for teams
+ * with no game to play — a 7-7 side eliminated the Sunday before was still
+ * being told its only quarterback was questionable with no cover.
+ *
+ * The four states a null matchup used to cover:
+ *
+ *   - won: a guillotine league with nobody left to cut.
+ *   - bye: through to the next round, which is why there is no game.
+ *   - eliminated: no game because the season is over.
+ *   - and nothing read at all, which is the only one that should say so.
+ *
+ * Silent unless it is sure. Where the seed or the number of berths cannot be
+ * read, a bye and an elimination cannot be told apart, and saying the wrong
+ * one of those is worse than saying neither.
+ */
+export type Outcome =
+  | { kind: 'won'; week: number | null; at: number }
+  | { kind: 'bye'; week: number; place: number | null; of: number | null; at: number }
+  | { kind: 'eliminated'; week: number; place: number | null; of: number | null; at: number }
+
+export function outcomeFor(yahooLeagueId: string): Outcome | null {
+  const wide = forLeague(yahooLeagueId)
+  const me = wide?.myTeamId
+  if (!wide || !me) return null
+
+  /*
+   * A guillotine league ends when there is nobody left to cut: my roster is
+   * the only one with players in it. The mirror of `choppedOut`, and it has
+   * to be read in the same careful order — a league-wide read that came back
+   * empty would otherwise crown whoever was read first.
+   */
+  if (wide.guillotine) {
+    const mine = wide.squads.find((sq) => sq.teamId === me)
+    const others = wide.squads.filter((sq) => sq.teamId !== me)
+    const won = !!mine?.players.length && others.length > 0 &&
+      others.every((sq) => !sq.players.length)
+    return won
+      ? { kind: 'won', week: wide.current?.week ?? null, at: wide.partsAt?.squads ?? wide.at }
+      : null
+  }
+
+  /*
+   * Head-to-head. Not being drawn only means something once the bracket has
+   * started — before that it is a league nobody has read, which is most of
+   * them most of the time.
+   */
+  const start = wide.settings?.playoffStartWeek ?? null
+  const week = wide.current?.week ?? null
+  if (start == null || week == null || week < start) return null
+
+  /*
+   * Read against the pairs rather than the teams listed, because Yahoo draws
+   * a first-round bye as a matchup with one side in it — so a man on a bye is
+   * in the week's teams and in nobody's pair, and the pairs are the question.
+   */
+  const pairs = wide.current?.pairs ?? []
+  // No pairs at all is a scoreboard nobody read, not a week nobody is playing.
+  if (!pairs.length) return null
+  if (pairs.some(([a, b]) => a === me || b === me)) return null
+
+  const place = wide.standings?.find((r) => r.mine)?.rank ?? null
+  const berths = wide.settings?.playoffTeams ?? null
+  if (place == null || berths == null) return null
+  return {
+    kind: place <= berths ? 'bye' : 'eliminated',
+    week,
+    place,
+    of: wide.standings?.length ?? null,
+    at: wide.partsAt?.standings ?? wide.at,
+  }
 }
 
 /** Where I stand against the chopping block this week. */

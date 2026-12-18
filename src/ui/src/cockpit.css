@@ -1558,3 +1558,19 @@ a.ckswl:hover, a.ckswl:focus-visible {
 }
 .ckadvwait b { color: var(--ink); font-weight: 600 }
 .ckadvempty { color: var(--amber); border-top: 1px solid var(--line) }
+
+/*
+ * A season that is over, in the three ways that are not a cut.
+ *
+ * The same banner and the same greyed tile, because what follows is the same
+ * in every case: a squad kept for the record. Only the colour differs, and it
+ * has to — a tile that reads like a disaster is the wrong way to be told you
+ * won the thing.
+ */
+.ckchopped.won { border-left-color: var(--green) }
+.ckchopped.won b { color: var(--green) }
+.ckchopped.bye { border-left-color: var(--amber) }
+.ckchopped.bye b { color: var(--amber) }
+.ck.chopped.won { border-left-color: var(--green) }
+.ck.chopped.won .cknm, .ck.chopped.won .ckrec { color: var(--ink) }
+.ck.chopped.won .ckpill { color: var(--green); border-color: var(--green) }
