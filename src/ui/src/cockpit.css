@@ -56,7 +56,6 @@
 .ck.over { border-left-color: var(--dim); background: transparent; }
 .ck.over .cknm, .ck.over .ckfmt, .ck.over .ckwhy,
 .ck.over .ckrec, .ck.over .ckfresh { color: var(--dim); }
-.ck.over .ckpill { background: transparent; color: var(--dim); border: 1px solid var(--line); }
 .ck.over .cksport, .ck.over .ckchev { opacity: 0.45; }
 .ck.over:hover, .ck.over:focus-visible { border-color: var(--line); }
 
@@ -1579,19 +1578,33 @@ a.ckswl:hover, a.ckswl:focus-visible {
  * the end of it.
  */
 /*
- * A league you are out of loses its spine.
+ * The stripe says what the card is, not which league it belongs to.
  *
- * Greying it was never going to carry this on its own: `--dim` is #9dabbd,
- * lifted twice on purpose to clear 7:1, so as a signal it is almost the same
- * colour as the ink it is meant to differ from. And the stripe — the loudest
- * thing on the card and the first part read — kept the league's own hue
- * regardless, because `.ck.tap` paints it further down the file than the
- * greying was written.
+ * It was `hsl(leagueHue(id) 70% 62%)` — a hash of the league id — on the 3px
+ * spine, which is the loudest thing on the card and the first part read. So
+ * the most visible element on the home screen carried no state at all: a
+ * league to fix, a league finished seventh, and a league won all wore the
+ * same green, and a bye matching its amber was a coincidence of the hash.
+ * The urgency rules that meant to colour it have been dead since `.ck.tap`
+ * was written, hundreds of lines further down.
  *
- * So the card changes shape instead of shade. The 3px coloured spine drops
- * to the same hairline as the other three sides and the fill goes, which
- * reads flat and recessed beside a live tile at a glance, across the grid,
- * without taking a point of contrast off any text on it.
+ * The league's own colour is still everywhere else it was — the trade cards,
+ * the rank chips, the explain row. It is the home grid, whose whole job is
+ * "what needs me", that cannot afford to spend its loudest signal on identity.
+ */
+.ck.tap.act { border-left-color: var(--red) }
+.ck.tap.soon { border-left-color: var(--amber) }
+.ck.tap.watch { border-left-color: var(--blue) }
+.ck.tap.quiet { border-left-color: var(--green) }
+.ck.tap.blocked { border-left-color: var(--dim) }
+
+/*
+ * And a league you are out of loses the spine altogether. Greying was never
+ * going to carry this alone: `--dim` is #9dabbd, lifted twice on purpose to
+ * clear 7:1, so as a signal it is nearly the ink it means to differ from.
+ * The card changes shape instead — the 3px spine drops to the hairline of
+ * the other three sides and the fill goes, which reads flat and recessed
+ * across the grid without taking a point of contrast off any text on it.
  */
 .ck.tap.over {
   border-left-width: 1px;
@@ -1599,11 +1612,40 @@ a.ckswl:hover, a.ckswl:focus-visible {
   background: transparent;
   padding-left: calc(0.85rem + 2px);
 }
-
-.ck.idle { border-left-color: var(--amber) }
+/* Still in it, and keeping the fill that says so. */
+.ck.tap.idle { border-left-color: var(--amber) }
+.ck.tap.won { border-left-color: var(--green) }
 .ck.won, .ck.idle { background: var(--surface) }
-.ck.idle .ckpill { background: transparent; color: var(--amber); border: 1px solid var(--amber) }
-.ck.idle .ckwhy { color: var(--muted) }
-.ck.won { border-left-color: var(--green) }
-.ck.won .ckpill { background: transparent; color: var(--green); border: 1px solid var(--green) }
-.ck.won .ckwhy { color: var(--muted) }
+
+/*
+ * The ending, as a mark read before the name is. Sized up from the row it
+ * sits in: at the body size it was one more small grey thing among five.
+ */
+.ckend { font-size: 1rem; line-height: 1; flex: none; margin-right: 0.1rem }
+.ckend.won { filter: none }
+.ckend.out, .ckend.chopped { opacity: 0.75 }
+
+/*
+ * The pill is the sentence of the card in two words, and it was the smallest
+ * and faintest thing on it — a thin outline in the footer, last place the eye
+ * lands. Filled and set in the same weight as the record it now answers to.
+ */
+.ckpill.won { background: rgba(69, 217, 160, 0.18); color: var(--green); border: none }
+.ckpill.bye { background: rgba(255, 176, 0, 0.18); color: var(--amber); border: none }
+.ckpill.chopped, .ckpill.out {
+  background: rgba(154, 166, 182, 0.14); color: var(--dim); border: none;
+}
+.ck > .ckfoot > .ckpill { font-weight: 500; letter-spacing: 0.04em; padding: 0.22rem 0.5rem }
+
+/*
+ * A line across the grid where the season stops. Spans both columns, because
+ * a divider that sat in one of them would read as a card.
+ */
+.ckdone {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 0.6rem;
+  margin: 0.5rem 0 -0.1rem;
+  font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--dim);
+}
+.ckdone::after { content: ''; flex: 1; height: 1px; background: var(--line) }

@@ -7,7 +7,7 @@
  * no separate "drafts" destination, because a league is a league whether it is
  * drafting or playing.
  */
-import { StrictMode, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import './cockpit.css'
@@ -913,6 +913,7 @@ function LeagueCard({ t, onOpen, mark, close }: {
   close?: number
 }) {
   const drafting = t.draft != null && t.draft.inMs > 0
+  const end = endingOf(t)
   return (
     /*
      * A dot, because everyone already knows what a dot in the corner means.
@@ -934,15 +935,15 @@ function LeagueCard({ t, onOpen, mark, close }: {
      */
     <button className={`ck tap ${t.urgency}${
       /*
-       * Three endings, three readings. Out of it — cut, or knocked out, or
-       * never in the bracket — is greyed, because there is nothing left to
-       * look at. A bye is not: it sorts down here with them for having no
-       * game this week, but the season is still being played and dimming it
-       * said the opposite. And a league won is the last thing to grey out.
+       * Out of it — cut, or knocked out, or never in the bracket — is greyed,
+       * because there is nothing left to look at. A bye is not: it sorts down
+       * here with them for having no game this week, but the season is still
+       * being played and dimming it said the opposite. And a league won is the
+       * last thing on the screen to grey out.
        */
-      t.chopped || (t.outcome && t.outcome.kind === 'eliminated') ? ' over'
-        : t.outcome?.kind === 'bye' ? ' idle'
-        : t.outcome?.kind === 'won' ? ' won'
+      end === 'chopped' || end === 'out' ? ' over'
+        : end === 'bye' ? ' idle'
+        : end === 'won' ? ' won'
         : ''}`}
       onClick={onOpen} style={leagueStyle(t.id)}>
       <div className="ckhead">
@@ -960,6 +961,7 @@ function LeagueCard({ t, onOpen, mark, close }: {
             aria-label={mark ? 'needs attention' : 'close call worth a look'}
           />
         )}
+        {end && <EndMark end={end} />}
         <SportMark sport="nfl" />
         <span className="cknm" title={t.label}>{t.label}</span>
         <span className="ckfmt">{t.format}</span>
@@ -1033,7 +1035,7 @@ function LeagueCard({ t, onOpen, mark, close }: {
         {/* Amber, like the dot it belongs to: a close call keeps the quiet
             urgency because it is not an instruction, but it is not the green
             of "nothing to do" either. */}
-        <span className={`ckpill ${t.urgency}${!mark && close ? ' close' : ''}`}>{t.action}</span>
+        <span className={`ckpill ${end ?? t.urgency}${!mark && close ? ' close' : ''}`}>{t.action}</span>
         {drafting && <span className="ckclock">{inWords(t.draft!.inMs)}</span>}
         <span className="cksp" />
         <span className="ckfresh">{t.blocked ?? freshWords(t.freshMs)}</span>
@@ -1058,6 +1060,36 @@ const URGENCY: Tile['urgency'][] = ['act', 'soon', 'watch', 'quiet', 'blocked']
  */
 function SportMark({ sport }: { sport: 'nfl' | 'nba' }) {
   return <span className={`cksport ${sport}`} aria-label={sport === 'nfl' ? 'Football' : 'Basketball'}>{sport.toUpperCase()}</span>
+}
+
+/**
+ * How a season ended, in one mark.
+ *
+ * The four endings were four small outline chips in the same place, the same
+ * size and the same weight, differing only in the words on them — so telling
+ * a league you won from one you were cut out of meant reading. A glyph beside
+ * the name is read before the name is, and these four are the ones worth
+ * recognising without looking: there is nothing to do about any of them, and
+ * one of them is a trophy.
+ */
+const ENDINGS = {
+  won: { glyph: '🏆', label: 'Won' },
+  bye: { glyph: '⏸', label: 'On a bye' },
+  chopped: { glyph: '✂', label: 'Chopped' },
+  out: { glyph: '✕', label: 'Season over' },
+} as const
+
+type Ending = keyof typeof ENDINGS
+
+function endingOf(t: { chopped?: unknown; outcome?: Outcome | null }): Ending | null {
+  if (t.chopped) return 'chopped'
+  if (!t.outcome) return null
+  return t.outcome.kind === 'won' ? 'won' : t.outcome.kind === 'bye' ? 'bye' : 'out'
+}
+
+function EndMark({ end }: { end: Ending }) {
+  const { glyph, label } = ENDINGS[end]
+  return <span className={`ckend ${end}`} title={label} aria-label={label}>{glyph}</span>
 }
 
 type SportFilter = 'All' | 'Football' | 'Basketball'
@@ -1186,13 +1218,36 @@ function Now({ tiles, onOpen, onOpenNba, marks, closeCalls, nba = [], sport, set
       {both && <SportBar on={shown} set={setSport} need={needBy} />}
       <div className="ckgrid ckleagues">
         {/* Worst first across both sports; a basketball card goes ahead of football cards of the same urgency, since a daily lineup locks sooner. */}
-        {[...(shown === 'Basketball' ? [] : tiles).map((t) => ({ u: URGENCY.indexOf(t.urgency), el: (
-          <LeagueCard key={t.id} t={t} mark={marks?.[t.id]} close={closeCalls?.[t.id]}
-                      onOpen={() => onOpen(t.id)} />
-        ) })), ...(shown === 'Football' ? [] : nba).map((t) => ({ u: URGENCY.indexOf(t.urgency) - 0.5, el: <NbaCard key={t.id} t={t} onOpen={onOpenNba} /> }))]
-          .map((x, i) => ({ ...x, i }))
-          .sort((a, b) => a.u - b.u || a.i - b.i)
-          .map((x) => x.el)}
+        {(() => {
+          const rows = [
+            ...(shown === 'Basketball' ? [] : tiles).map((t) => ({
+              u: URGENCY.indexOf(t.urgency), done: !!endingOf(t), el: (
+                <LeagueCard key={t.id} t={t} mark={marks?.[t.id]} close={closeCalls?.[t.id]}
+                            onOpen={() => onOpen(t.id)} />
+              ),
+            })),
+            ...(shown === 'Football' ? [] : nba).map((t) => ({
+              u: URGENCY.indexOf(t.urgency) - 0.5, done: false,
+              el: <NbaCard key={t.id} t={t} onOpen={onOpenNba} />,
+            })),
+          ].map((x, i) => ({ ...x, i })).sort((a, b) => a.u - b.u || a.i - b.i)
+          /*
+           * A line across the grid where the season stops.
+           *
+           * Every ending is quiet, so these sorted down among the ordinary
+           * quiet weeks and sat card for card beside a league still being
+           * played. Position was carrying no meaning at all. Drawn here, a
+           * finished league is not even in the same block as one you set a
+           * lineup in, which no amount of styling a single card can say.
+           */
+          const first = rows.findIndex((x) => x.done)
+          return rows.map((x, i) => (i === first
+            ? <Fragment key="done-rule">
+                <div className="ckdone" role="separator">Done for the season</div>
+                {x.el}
+              </Fragment>
+            : x.el))
+        })()}
       </div>
       {/* Football's cross-league exposure: football names, so not under the basketball filter. */}
       {shown !== 'Basketball' && <Exposure />}
