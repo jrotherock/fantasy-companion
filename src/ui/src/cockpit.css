@@ -1612,9 +1612,16 @@ a.ckswl:hover, a.ckswl:focus-visible {
   background: transparent;
   padding-left: calc(0.85rem + 2px);
 }
-/* Still in it, and keeping the fill that says so. */
+/*
+ * Still in it, and keeping the fill that says so.
+ *
+ * The win takes the podium gold rather than the green it shared with
+ * "nothing to do" — the one state on the screen that is a result and not an
+ * instruction should not be wearing the colour of a quiet Tuesday. Gold is
+ * the palette's warm metal precisely so it cannot be read as a signal.
+ */
 .ck.tap.idle { border-left-color: var(--amber) }
-.ck.tap.won { border-left-color: var(--green) }
+.ck.tap.won { border-left-color: var(--gold) }
 .ck.won, .ck.idle { background: var(--surface) }
 
 /*
@@ -1630,7 +1637,7 @@ a.ckswl:hover, a.ckswl:focus-visible {
  * and faintest thing on it — a thin outline in the footer, last place the eye
  * lands. Filled and set in the same weight as the record it now answers to.
  */
-.ckpill.won { background: rgba(69, 217, 160, 0.18); color: var(--green); border: none }
+.ckpill.won { background: rgba(232, 195, 82, 0.18); color: var(--gold); border: none }
 .ckpill.bye { background: rgba(255, 176, 0, 0.18); color: var(--amber); border: none }
 .ckpill.chopped, .ckpill.out {
   background: rgba(154, 166, 182, 0.14); color: var(--dim); border: none;
