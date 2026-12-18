@@ -7,7 +7,7 @@
  * no separate "drafts" destination, because a league is a league whether it is
  * drafting or playing.
  */
-import { Fragment, StrictMode, useEffect, useState, type ReactNode } from 'react'
+import { StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import './cockpit.css'
@@ -1218,36 +1218,13 @@ function Now({ tiles, onOpen, onOpenNba, marks, closeCalls, nba = [], sport, set
       {both && <SportBar on={shown} set={setSport} need={needBy} />}
       <div className="ckgrid ckleagues">
         {/* Worst first across both sports; a basketball card goes ahead of football cards of the same urgency, since a daily lineup locks sooner. */}
-        {(() => {
-          const rows = [
-            ...(shown === 'Basketball' ? [] : tiles).map((t) => ({
-              u: URGENCY.indexOf(t.urgency), done: !!endingOf(t), el: (
-                <LeagueCard key={t.id} t={t} mark={marks?.[t.id]} close={closeCalls?.[t.id]}
-                            onOpen={() => onOpen(t.id)} />
-              ),
-            })),
-            ...(shown === 'Football' ? [] : nba).map((t) => ({
-              u: URGENCY.indexOf(t.urgency) - 0.5, done: false,
-              el: <NbaCard key={t.id} t={t} onOpen={onOpenNba} />,
-            })),
-          ].map((x, i) => ({ ...x, i })).sort((a, b) => a.u - b.u || a.i - b.i)
-          /*
-           * A line across the grid where the season stops.
-           *
-           * Every ending is quiet, so these sorted down among the ordinary
-           * quiet weeks and sat card for card beside a league still being
-           * played. Position was carrying no meaning at all. Drawn here, a
-           * finished league is not even in the same block as one you set a
-           * lineup in, which no amount of styling a single card can say.
-           */
-          const first = rows.findIndex((x) => x.done)
-          return rows.map((x, i) => (i === first
-            ? <Fragment key="done-rule">
-                <div className="ckdone" role="separator">Done for the season</div>
-                {x.el}
-              </Fragment>
-            : x.el))
-        })()}
+        {[...(shown === 'Basketball' ? [] : tiles).map((t) => ({ u: URGENCY.indexOf(t.urgency), el: (
+          <LeagueCard key={t.id} t={t} mark={marks?.[t.id]} close={closeCalls?.[t.id]}
+                      onOpen={() => onOpen(t.id)} />
+        ) })), ...(shown === 'Football' ? [] : nba).map((t) => ({ u: URGENCY.indexOf(t.urgency) - 0.5, el: <NbaCard key={t.id} t={t} onOpen={onOpenNba} /> }))]
+          .map((x, i) => ({ ...x, i }))
+          .sort((a, b) => a.u - b.u || a.i - b.i)
+          .map((x) => x.el)}
       </div>
       {/* Football's cross-league exposure: football names, so not under the basketball filter. */}
       {shown !== 'Basketball' && <Exposure />}

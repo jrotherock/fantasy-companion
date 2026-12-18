@@ -1653,16 +1653,3 @@ a.ckswl:hover, a.ckswl:focus-visible {
   background: rgba(154, 166, 182, 0.14); color: var(--dim); border: none;
 }
 .ck > .ckfoot > .ckpill { font-weight: 500; letter-spacing: 0.04em; padding: 0.22rem 0.5rem }
-
-/*
- * A line across the grid where the season stops. Spans both columns, because
- * a divider that sat in one of them would read as a card.
- */
-.ckdone {
-  grid-column: 1 / -1;
-  display: flex; align-items: center; gap: 0.6rem;
-  margin: 0.5rem 0 -0.1rem;
-  font-family: var(--mono); font-size: 0.6875rem; letter-spacing: 0.08em;
-  text-transform: uppercase; color: var(--dim);
-}
-.ckdone::after { content: ''; flex: 1; height: 1px; background: var(--line) }
