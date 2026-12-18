@@ -1579,15 +1579,29 @@ a.ckswl:hover, a.ckswl:focus-visible {
  * the end of it.
  */
 /*
- * The stripe is the loudest thing on the card, and a league you are out of
- * keeps wearing its own colour: `.ck.tap` sets it from the per-league hue
- * further down the file, so the dim border set with the rest of the greying
- * never landed. Everything else about those tiles had gone quiet except the
- * one part you see first.
+ * A league you are out of loses its spine.
+ *
+ * Greying it was never going to carry this on its own: `--dim` is #9dabbd,
+ * lifted twice on purpose to clear 7:1, so as a signal it is almost the same
+ * colour as the ink it is meant to differ from. And the stripe — the loudest
+ * thing on the card and the first part read — kept the league's own hue
+ * regardless, because `.ck.tap` paints it further down the file than the
+ * greying was written.
+ *
+ * So the card changes shape instead of shade. The 3px coloured spine drops
+ * to the same hairline as the other three sides and the fill goes, which
+ * reads flat and recessed beside a live tile at a glance, across the grid,
+ * without taking a point of contrast off any text on it.
  */
-.ck.tap.over { border-left-color: var(--dim) }
+.ck.tap.over {
+  border-left-width: 1px;
+  border-left-color: var(--line);
+  background: transparent;
+  padding-left: calc(0.85rem + 2px);
+}
 
 .ck.idle { border-left-color: var(--amber) }
+.ck.won, .ck.idle { background: var(--surface) }
 .ck.idle .ckpill { background: transparent; color: var(--amber); border: 1px solid var(--amber) }
 .ck.idle .ckwhy { color: var(--muted) }
 .ck.won { border-left-color: var(--green) }
