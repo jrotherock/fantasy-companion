@@ -1619,8 +1619,18 @@ a.ckswl:hover, a.ckswl:focus-visible {
  * "nothing to do" — the one state on the screen that is a result and not an
  * instruction should not be wearing the colour of a quiet Tuesday. Gold is
  * the palette's warm metal precisely so it cannot be read as a signal.
+ *
+ * Which pushed the bye off amber, because #e8c352 beside #ffb000 is two
+ * warm yellows, and these two are the pair that actually sit side by side:
+ * both live below the rule, where the colours above it never reach. Blue
+ * was the better reading of a bye anyway — amber is the screen's colour for
+ * something to decide, and a bye is the one week with nothing to decide.
+ *
+ * Collisions with the colours above the rule cost nothing, since no card up
+ * there is ever next to one down here. Collisions within this block cost
+ * everything, because that is the comparison the eye actually makes.
  */
-.ck.tap.idle { border-left-color: var(--amber) }
+.ck.tap.idle { border-left-color: var(--blue) }
 .ck.tap.won { border-left-color: var(--gold) }
 .ck.won, .ck.idle { background: var(--surface) }
 
@@ -1638,7 +1648,7 @@ a.ckswl:hover, a.ckswl:focus-visible {
  * lands. Filled and set in the same weight as the record it now answers to.
  */
 .ckpill.won { background: rgba(232, 195, 82, 0.18); color: var(--gold); border: none }
-.ckpill.bye { background: rgba(255, 176, 0, 0.18); color: var(--amber); border: none }
+.ckpill.bye { background: rgba(90, 169, 255, 0.18); color: var(--blue); border: none }
 .ckpill.chopped, .ckpill.out {
   background: rgba(154, 166, 182, 0.14); color: var(--dim); border: none;
 }
