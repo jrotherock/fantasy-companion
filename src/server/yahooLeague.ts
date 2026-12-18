@@ -61,6 +61,8 @@ export interface LeagueWide {
   name?: string
   /** A guillotine league has no opponents, so no draw and no luck split. */
   guillotine?: boolean
+  /** Yahoo saying the season is done. See `YLeague.finished`. */
+  finished?: boolean
   teams?: { teamId: string; name: string; manager: string }[]
   standings?: YStanding[]
   current?: Current | null
@@ -115,6 +117,7 @@ export function record(msg: Partial<LeagueWide> & { yahooLeagueId: string }): Le
     draw: keep(msg.draw, prev?.draw),
     name: msg.name ?? prev?.name,
     guillotine: msg.guillotine ?? prev?.guillotine,
+    finished: msg.finished ?? prev?.finished,
     teams: keep(msg.teams, prev?.teams),
     standings: keep(msg.standings, prev?.standings),
     current: msg.current ?? prev?.current ?? null,
@@ -231,7 +234,19 @@ function lastPlayed(wide: LeagueWide, teamId: string): number | null {
 export type Outcome =
   | { kind: 'won'; week: number | null; at: number }
   | { kind: 'bye'; week: number; place: number | null; of: number | null; at: number }
-  | { kind: 'eliminated'; week: number; place: number | null; of: number | null; at: number }
+  | {
+      kind: 'eliminated'
+      week: number
+      place: number | null
+      of: number | null
+      at: number
+      /**
+       * Which playoff round it ended in, or null where the bracket was never
+       * reached at all. A side knocked out in the first round and a side that
+       * finished 7th are both out, and they are not the same season.
+       */
+      round: number | null
+    }
 
 export function outcomeFor(yahooLeagueId: string): Outcome | null {
   const wide = forLeague(yahooLeagueId)
@@ -247,9 +262,36 @@ export function outcomeFor(yahooLeagueId: string): Outcome | null {
   if (wide.guillotine) {
     const mine = wide.squads.find((sq) => sq.teamId === me)
     const others = wide.squads.filter((sq) => sq.teamId !== me)
-    const won = !!mine?.players.length && others.length > 0 &&
-      others.every((sq) => !sq.players.length)
-    return won
+    if (!mine?.players.length) return null
+    const released = others.length > 0 && others.every((sq) => !sq.players.length)
+    /*
+     * Or Yahoo says the season is done, which is the case the roster check
+     * cannot see. It does not release the final loser's roster the way it
+     * releases every earlier one — the two finalists both still held full
+     * squads a week after the final — so waiting for an empty board waits
+     * forever.
+     *
+     * Which means holding a roster at the end does not make me the winner:
+     * the man I beat is holding one too. The final week's scoreline decides
+     * it, from the same standings rows the chopping block was read off.
+     */
+    const alive = others.filter((sq) => sq.players.length)
+    const pointsOf = (teamId: string) =>
+      wide.standings?.find((r) => r.teamId === teamId)?.pointsWeek ?? null
+    const outscored = ((): boolean => {
+      if (!wide.finished || !alive.length) return false
+      // Settled against my own final score, so it has to be a number before
+      // anything is compared to it — a check the types then enforce below.
+      const mine = pointsOf(me)
+      if (mine == null) return false
+      return alive.every((sq) => {
+        const theirs = pointsOf(sq.teamId)
+        // An unread rival is not a beaten one, and neither is a tied one: a
+        // dead heat in the final is not a man who won it.
+        return theirs != null && theirs < mine
+      })
+    })()
+    return released || outscored
       ? { kind: 'won', week: wide.current?.week ?? null, at: wide.partsAt?.squads ?? wide.at }
       : null
   }
@@ -276,12 +318,21 @@ export function outcomeFor(yahooLeagueId: string): Outcome | null {
   const place = wide.standings?.find((r) => r.mine)?.rank ?? null
   const berths = wide.settings?.playoffTeams ?? null
   if (place == null || berths == null) return null
+
+  /*
+   * A seed inside the bracket is only through on a bye in the first round.
+   * After that, everybody still alive is drawn — so no game in a later round
+   * means a game was lost in the one before it, whatever the seed says. Read
+   * as a bye, a side knocked out of round one was being told it had advanced.
+   */
+  const round = week - start + 1
+  const common = { week, place, of: wide.standings?.length ?? null, at: wide.partsAt?.standings ?? wide.at }
+  if (place <= berths && round === 1) return { kind: 'bye', ...common }
   return {
-    kind: place <= berths ? 'bye' : 'eliminated',
-    week,
-    place,
-    of: wide.standings?.length ?? null,
-    at: wide.partsAt?.standings ?? wide.at,
+    kind: 'eliminated',
+    ...common,
+    // Out of the bracket from the start is not a round it ended in.
+    round: place <= berths ? round - 1 : null,
   }
 }
 

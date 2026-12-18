@@ -176,6 +176,126 @@ test('the last team standing in a guillotine league has won it', () => {
   assert.equal(outcomeFor('W1')!.week, 15)
 })
 
+test('a guillotine final Yahoo has marked finished is won on the scoreline', () => {
+  /*
+   * Yahoo does not release the final loser's roster the way it releases every
+   * earlier one — both finalists were still holding full squads a week after
+   * the final — so waiting for an empty board waits forever. `is_finished`
+   * is the fact it does publish.
+   *
+   * Which means holding a roster at the end proves nothing on its own: the
+   * man I beat is holding one too. 141.24 to 119.38 is what settles it.
+   */
+  record({
+    yahooLeagueId: 'F1', myTeamId: '1', guillotine: true, finished: true,
+    squads: [squad('1', 'Me'), squad('2', 'Runner up'), empty('3', 'Chopped')],
+    standings: [
+      { ...standing('1', true), pointsWeek: 141.24 },
+      { ...standing('2', false), pointsWeek: 119.38 },
+    ] as any,
+    current: { week: 14 } as any,
+  })
+  assert.equal(outcomeFor('F1')?.kind, 'won')
+})
+
+test('the only roster read, in a league Yahoo calls finished, is still not a win', () => {
+  /*
+   * There is nobody to have beaten. An empty field passes "I outscored
+   * everyone left" without ever making the comparison, which is how a read
+   * that returned one squad would crown it.
+   */
+  record({
+    yahooLeagueId: 'F7', myTeamId: '1', guillotine: true, finished: true,
+    squads: [squad('1', 'Me')],
+    standings: [{ ...standing('1', true), pointsWeek: 130.5 }] as any,
+    current: { week: 14 } as any,
+  })
+  assert.equal(outcomeFor('F7'), null)
+})
+
+test('my own final score unread settles nothing either', () => {
+  // The standings arrive as one part and the squads as another, so a rival's
+  // score can be on hand before mine is.
+  record({
+    yahooLeagueId: 'F8', myTeamId: '1', guillotine: true, finished: true,
+    squads: [squad('1', 'Me'), squad('2', 'Rival')],
+    standings: [{ ...standing('2', false), pointsWeek: 119.38 }] as any,
+    current: { week: 14 } as any,
+  })
+  assert.equal(outcomeFor('F8'), null)
+})
+
+test('a final that ended level is not a final anybody won', () => {
+  record({
+    yahooLeagueId: 'F5', myTeamId: '1', guillotine: true, finished: true,
+    squads: [squad('1', 'Me'), squad('2', 'Runner up')],
+    standings: [
+      { ...standing('1', true), pointsWeek: 130.5 },
+      { ...standing('2', false), pointsWeek: 130.5 },
+    ] as any,
+    current: { week: 14 } as any,
+  })
+  assert.equal(outcomeFor('F5'), null)
+})
+
+test('beating one of the men left standing is not beating them all', () => {
+  /*
+   * Yahoo's chops can lag by a week, so a finished league can still show
+   * several rosters. Top of one of them is not the last man standing.
+   */
+  record({
+    yahooLeagueId: 'F6', myTeamId: '1', guillotine: true, finished: true,
+    squads: [squad('1', 'Me'), squad('2', 'Rival'), squad('3', 'Other')],
+    standings: [
+      { ...standing('1', true), pointsWeek: 130.5 },
+      { ...standing('2', false), pointsWeek: 119.38 },
+      { ...standing('3', false), pointsWeek: 141.24 },
+    ] as any,
+    current: { week: 14 } as any,
+  })
+  assert.equal(outcomeFor('F6'), null)
+})
+
+test('and the man who lost that final is not told he won it', () => {
+  // The same board, read from the other side of it. Both rosters survive the
+  // end, so only the scoreline tells the two apart.
+  record({
+    yahooLeagueId: 'F2', myTeamId: '2', guillotine: true, finished: true,
+    squads: [squad('1', 'Winner'), squad('2', 'Me'), empty('3', 'Chopped')],
+    standings: [
+      { ...standing('1', false), pointsWeek: 141.24 },
+      { ...standing('2', true), pointsWeek: 119.38 },
+    ] as any,
+    current: { week: 14 } as any,
+  })
+  assert.equal(outcomeFor('F2'), null)
+})
+
+test('a season Yahoo has not called finished is not won on a lead', () => {
+  // Top of the survivors with a week still to play is the ordinary state of
+  // every guillotine league, every week.
+  record({
+    yahooLeagueId: 'F3', myTeamId: '1', guillotine: true, finished: false,
+    squads: [squad('1', 'Me'), squad('2', 'Rival')],
+    standings: [
+      { ...standing('1', true), pointsWeek: 141.24 },
+      { ...standing('2', false), pointsWeek: 119.38 },
+    ] as any,
+    current: { week: 14 } as any,
+  })
+  assert.equal(outcomeFor('F3'), null)
+})
+
+test('a rival whose final score was never read is not a beaten one', () => {
+  record({
+    yahooLeagueId: 'F4', myTeamId: '1', guillotine: true, finished: true,
+    squads: [squad('1', 'Me'), squad('2', 'Rival')],
+    standings: [{ ...standing('1', true), pointsWeek: 141.24 }] as any,
+    current: { week: 14 } as any,
+  })
+  assert.equal(outcomeFor('F4'), null)
+})
+
 test('holding the only roster read so far is not winning anything', () => {
   // A league-wide read that came back empty would otherwise crown whoever was
   // read first — the same trap `choppedOut` is written around.
@@ -247,6 +367,56 @@ test('a seed outside it with no game has finished the season', () => {
   assert.equal(out.kind, 'eliminated')
   assert.equal(out.place, 7)
   assert.equal(out.of, 3)
+  assert.equal(out.kind === 'eliminated' && out.round, null,
+    'a bracket never reached is not a round it ended in')
+})
+
+test('a seed inside it with no game in a LATER round was knocked out of the one before', () => {
+  /*
+   * The bug the first version shipped with. After the first round everybody
+   * still alive is drawn, so no game means a game was lost — but the rule
+   * only asked about the seed, and read a side knocked out of round one as a
+   * side that had advanced. It was congratulating a loss.
+   */
+  record({
+    yahooLeagueId: 'K1', myTeamId: '1',
+    squads: [squad('1', 'Me')],
+    standings: [seeded('1', true, 2), seeded('2', false, 1), seeded('3', false, 4)],
+    settings: settings(15, 6) as any,
+    current: { week: 16, pairs: [['2', '3']] } as any,
+  })
+  const out = outcomeFor('K1')!
+  assert.equal(out.kind, 'eliminated')
+  assert.equal(out.kind === 'eliminated' && out.round, 1,
+    'week 16 with the bracket starting in 15 is the second round')
+})
+
+test('and the round it names is the one it lost, not the one it is missing', () => {
+  record({
+    yahooLeagueId: 'K2', myTeamId: '1',
+    squads: [squad('1', 'Me')],
+    standings: [seeded('1', true, 1), seeded('2', false, 2), seeded('3', false, 3)],
+    settings: settings(14, 4) as any,
+    current: { week: 16, pairs: [['2', '3']] } as any,
+  })
+  const out = outcomeFor('K2')!
+  assert.equal(out.kind, 'eliminated')
+  assert.equal(out.kind === 'eliminated' && out.round, 2,
+    'drawn in 14 and 15, out of 16: it lost round 2')
+})
+
+test('only the first round of the bracket can be a bye', () => {
+  // The same seed, the same absence, one week apart: through, then out.
+  for (const [week, kind] of [[15, 'bye'], [16, 'eliminated']] as const) {
+    record({
+      yahooLeagueId: 'K3', myTeamId: '1',
+      squads: [squad('1', 'Me')],
+      standings: [seeded('1', true, 2), seeded('2', false, 3)],
+      settings: settings(15, 6) as any,
+      current: { week, pairs: [['2', '3']] } as any,
+    })
+    assert.equal(outcomeFor('K3')?.kind, kind, `week ${week}`)
+  }
 })
 
 test('a team that was drawn this week has a game, whatever its seed', () => {

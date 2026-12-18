@@ -443,6 +443,8 @@ interface Outcome {
   week: number | null
   place?: number | null
   of?: number | null
+  /** Which playoff round it ended in; null where the bracket was never reached. */
+  round?: number | null
   at: number
 }
 
@@ -930,8 +932,18 @@ function LeagueCard({ t, onOpen, mark, close }: {
      * season worth looking back at, and a card that vanished would read as
      * the app having lost it.
      */
-    <button className={`ck tap ${t.urgency}${t.chopped || t.outcome ? ' chopped' : ''}${
-      t.outcome?.kind === 'won' ? ' won' : ''}`}
+    <button className={`ck tap ${t.urgency}${
+      /*
+       * Three endings, three readings. Out of it — cut, or knocked out, or
+       * never in the bracket — is greyed, because there is nothing left to
+       * look at. A bye is not: it sorts down here with them for having no
+       * game this week, but the season is still being played and dimming it
+       * said the opposite. And a league won is the last thing to grey out.
+       */
+      t.chopped || (t.outcome && t.outcome.kind === 'eliminated') ? ' over'
+        : t.outcome?.kind === 'bye' ? ' idle'
+        : t.outcome?.kind === 'won' ? ' won'
+        : ''}`}
       onClick={onOpen} style={leagueStyle(t.id)}>
       <div className="ckhead">
         {/*
@@ -1337,15 +1349,20 @@ function League({ id, onBack }: { id: string; onBack: () => void }) {
           ) : (
             <>
               <b>
-                Season over
-                {d.outcome.place != null && d.outcome.of != null
-                  ? ` — ${ordinal(d.outcome.place)} of ${d.outcome.of}`
-                  : ''}.
+                {d.outcome.round != null
+                  ? `Knocked out in ${d.outcome.round === 1
+                      ? 'the first round' : `round ${d.outcome.round}`}.`
+                  : `Season over${d.outcome.place != null && d.outcome.of != null
+                      ? ` — ${ordinal(d.outcome.place)} of ${d.outcome.of}`
+                      : ''}.`}
               </b>
               <em>
-                You missed the playoffs, so there is no week {d.outcome.week}{' '}
-                game. Everything below is the roster as it finished, kept for
-                the record rather than as advice.
+                {d.outcome.round != null
+                  ? `You made the bracket as the ${d.outcome.place != null
+                      ? `${ordinal(d.outcome.place)} seed` : 'seed'} and lost, so there is no week `
+                  : 'You missed the playoffs, so there is no week '}
+                {d.outcome.week} game. Everything below is the roster as it
+                finished, kept for the record rather than as advice.
               </em>
             </>
           )}

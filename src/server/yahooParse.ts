@@ -92,6 +92,13 @@ export interface YLeague {
   currentWeek: number | null
   startWeek: number | null
   endWeek: number | null
+  /**
+   * Yahoo saying the season is done. The one unambiguous end-of-league fact
+   * it publishes, and the only way to know a guillotine league is over — it
+   * does not release the final loser's roster the way it releases every
+   * earlier one, so the last two squads both survive the end.
+   */
+  finished: boolean
   draftStatus: string | null
   scoringType: string | null
 }
@@ -107,6 +114,7 @@ function leagueOf(m: Record<string, any>): YLeague {
     currentWeek: num(m.current_week),
     startWeek: num(m.start_week),
     endWeek: num(m.end_week),
+    finished: String(m.is_finished) === '1',
     draftStatus: m.draft_status ?? null,
     scoringType: m.scoring_type ?? null,
   }

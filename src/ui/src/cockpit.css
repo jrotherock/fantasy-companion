@@ -53,12 +53,12 @@
  * being played. The name stays legible; everything that was a live reading
  * of a week goes quiet.
  */
-.ck.chopped { border-left-color: var(--dim); background: transparent; }
-.ck.chopped .cknm, .ck.chopped .ckfmt, .ck.chopped .ckwhy,
-.ck.chopped .ckrec, .ck.chopped .ckfresh { color: var(--dim); }
-.ck.chopped .ckpill { background: transparent; color: var(--dim); border: 1px solid var(--line); }
-.ck.chopped .cksport, .ck.chopped .ckchev { opacity: 0.45; }
-.ck.chopped:hover, .ck.chopped:focus-visible { border-color: var(--line); }
+.ck.over { border-left-color: var(--dim); background: transparent; }
+.ck.over .cknm, .ck.over .ckfmt, .ck.over .ckwhy,
+.ck.over .ckrec, .ck.over .ckfresh { color: var(--dim); }
+.ck.over .ckpill { background: transparent; color: var(--dim); border: 1px solid var(--line); }
+.ck.over .cksport, .ck.over .ckchev { opacity: 0.45; }
+.ck.over:hover, .ck.over:focus-visible { border-color: var(--line); }
 
 /*
  * The chevron is pinned to the corner rather than flexed to the end of a row.
@@ -1571,6 +1571,16 @@ a.ckswl:hover, a.ckswl:focus-visible {
 .ckchopped.won b { color: var(--green) }
 .ckchopped.bye { border-left-color: var(--amber) }
 .ckchopped.bye b { color: var(--amber) }
-.ck.chopped.won { border-left-color: var(--green) }
-.ck.chopped.won .cknm, .ck.chopped.won .ckrec { color: var(--ink) }
-.ck.chopped.won .ckpill { color: var(--green); border-color: var(--green) }
+/*
+ * A bye and a title keep their ink. Both sort down beside the finished
+ * leagues for having no game this week, and greying them there said the one
+ * thing that is not true of either: that there is nothing left to play for.
+ * The pill carries the difference instead — amber for a week off, green for
+ * the end of it.
+ */
+.ck.idle { border-left-color: var(--amber) }
+.ck.idle .ckpill { background: transparent; color: var(--amber); border: 1px solid var(--amber) }
+.ck.idle .ckwhy { color: var(--muted) }
+.ck.won { border-left-color: var(--green) }
+.ck.won .ckpill { background: transparent; color: var(--green); border: 1px solid var(--green) }
+.ck.won .ckwhy { color: var(--muted) }

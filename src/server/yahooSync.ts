@@ -543,7 +543,10 @@ async function run(
         const s = Y.parseSettings(n.body)
         const l = meta.get(String(n.meta.league_key))
         if (!s || !l) continue
-        leagueStore.record({ yahooLeagueId: l.id, settings: s, guillotine: l.guillotine, name: l.name })
+        leagueStore.record({
+          yahooLeagueId: l.id, settings: s, guillotine: l.guillotine, name: l.name,
+          finished: l.finished,
+        })
         if (!configuredKeys.has(l.key)) {
           discovered.push(configFrom(l, s, leagueStore.forLeague(l.id)?.myTeamId ?? null))
         }

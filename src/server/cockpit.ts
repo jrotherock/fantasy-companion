@@ -1249,6 +1249,12 @@ export async function buildTiles(
           why = `Through to the next round${
             outcome.place != null ? ` as the ${ordinalOf(outcome.place)} seed` : ''
           }. No game in week ${outcome.week}.`
+        } else if (outcome.round != null) {
+          // Knocked out of the bracket, which is a different season from never
+          // reaching it — and the only one of the two that was a playoff loss.
+          action = 'Knocked out'
+          why = `Lost in ${outcome.round === 1 ? 'the first round' : `round ${outcome.round}`}` +
+            `${outcome.place != null ? ` as the ${ordinalOf(outcome.place)} seed` : ''}.`
         } else {
           action = 'Season over'
           why = outcome.place != null && outcome.of != null
