@@ -1578,6 +1578,15 @@ a.ckswl:hover, a.ckswl:focus-visible {
  * The pill carries the difference instead — amber for a week off, green for
  * the end of it.
  */
+/*
+ * The stripe is the loudest thing on the card, and a league you are out of
+ * keeps wearing its own colour: `.ck.tap` sets it from the per-league hue
+ * further down the file, so the dim border set with the rest of the greying
+ * never landed. Everything else about those tiles had gone quiet except the
+ * one part you see first.
+ */
+.ck.tap.over { border-left-color: var(--dim) }
+
 .ck.idle { border-left-color: var(--amber) }
 .ck.idle .ckpill { background: transparent; color: var(--amber); border: 1px solid var(--amber) }
 .ck.idle .ckwhy { color: var(--muted) }
