@@ -1231,7 +1231,18 @@ function Now({ tiles, onOpen, onOpenNba, marks, closeCalls, nba = [], sport, set
    * it, which already has these last, and it keeps football's own filter.
    */
   const playing = tiles.filter((t) => !endingOf(t))
-  const ended = tiles.filter((t) => endingOf(t))
+  /*
+   * Ordered by how much is still riding on it, which is not the order the
+   * grid above uses. A bye is a season still being played and goes first; a
+   * win is a result worth seeing and goes next; the two there is nothing left
+   * to do about go last. Within a tier the server's order stands.
+   */
+  const ENDED_ORDER: Ending[] = ['bye', 'won', 'chopped', 'out']
+  const ended = tiles
+    .map((t) => ({ t, end: endingOf(t) }))
+    .filter((x): x is { t: Tile; end: Ending } => x.end != null)
+    .map((x, i) => ({ ...x, i }))
+    .sort((a, b) => ENDED_ORDER.indexOf(a.end) - ENDED_ORDER.indexOf(b.end) || a.i - b.i)
   const next = tiles.map((t) => t.draft).filter((d): d is NonNullable<Tile['draft']> => !!d && d.inMs > 0)
     .sort((a, b) => a.inMs - b.inMs)[0]
   const both = tiles.length > 0 && nba.length > 0
@@ -1293,8 +1304,8 @@ function Now({ tiles, onOpen, onOpenNba, marks, closeCalls, nba = [], sport, set
         */}
       {shown !== 'Basketball' && ended.length > 0 && (
         <div className="ckended">
-          {ended.map((t) => (
-            <EndedRow key={t.id} t={t} end={endingOf(t)!} onOpen={() => onOpen(t.id)} />
+          {ended.map(({ t, end }) => (
+            <EndedRow key={t.id} t={t} end={end} onOpen={() => onOpen(t.id)} />
           ))}
         </div>
       )}
