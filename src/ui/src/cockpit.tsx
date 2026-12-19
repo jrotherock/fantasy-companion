@@ -906,6 +906,40 @@ function Pace({ pace }: { pace: PaceOf | null }) {
   )
 }
 
+/**
+ * The one fact worth keeping beside a finished league: where it ended.
+ *
+ * Not the sentence — "You were cut in week 11. Yahoo has released the roster"
+ * is a thing to read once. The standing is the thing you come back for, and
+ * it is what the card led with every other week of the season.
+ */
+function endedTail(t: Tile, end: Ending): string {
+  if (end === 'chopped') {
+    return t.chopped?.week != null ? `week ${t.chopped.week}` : ''
+  }
+  const o = t.outcome
+  if (end === 'out' && o?.kind === 'eliminated') {
+    return o.round != null
+      ? `lost round ${o.round}`
+      : o.place != null && o.of != null ? `${ordinal(o.place)} of ${o.of}` : ''
+  }
+  if (!t.standing) return ''
+  return wl(t.standing) + (t.standing.place != null ? `, ${ordinal(t.standing.place)}` : '')
+}
+
+function EndedRow({ t, end, onOpen }: { t: Tile; end: Ending; onOpen: () => void }) {
+  const tail = endedTail(t, end)
+  return (
+    <button className={`ckmini tap ${end}`} onClick={onOpen}>
+      <EndMark end={end} />
+      <span className="ckmininm" title={t.label}>{t.label}</span>
+      <span className="ckministate">{ENDINGS[end].label}</span>
+      {tail && <span className="ckminitail">{tail}</span>}
+      <span className="ckchev" aria-hidden="true">›</span>
+    </button>
+  )
+}
+
 function LeagueCard({ t, onOpen, mark, close }: {
   t: Tile; onOpen: () => void
   mark?: { count: number; worst: number; first: string }
@@ -914,6 +948,20 @@ function LeagueCard({ t, onOpen, mark, close }: {
 }) {
   const drafting = t.draft != null && t.draft.inMs > 0
   const end = endingOf(t)
+  /*
+   * A season that is over is a line, not a card.
+   *
+   * Four endings took four full cards — name, format, a sentence, a pill and
+   * a freshness stamp each — for four leagues there is nothing to do about,
+   * and they sat the same size as the three with a lineup to set. Weight was
+   * saying they mattered equally while every colour on them said they did
+   * not. Folded, the difference between a league you play and one you have
+   * finished is the first thing on the screen, before any colour is read.
+   *
+   * It still opens: the roster, the final week and the sentence are all one
+   * tap away, which is where they belong once they stop changing.
+   */
+  if (end) return <EndedRow t={t} end={end} onOpen={onOpen} />
   return (
     /*
      * A dot, because everyone already knows what a dot in the corner means.
@@ -933,18 +981,7 @@ function LeagueCard({ t, onOpen, mark, close }: {
      * season worth looking back at, and a card that vanished would read as
      * the app having lost it.
      */
-    <button className={`ck tap ${t.urgency}${
-      /*
-       * Out of it — cut, or knocked out, or never in the bracket — is greyed,
-       * because there is nothing left to look at. A bye is not: it sorts down
-       * here with them for having no game this week, but the season is still
-       * being played and dimming it said the opposite. And a league won is the
-       * last thing on the screen to grey out.
-       */
-      end === 'chopped' || end === 'out' ? ' over'
-        : end === 'bye' ? ' idle'
-        : end === 'won' ? ' won'
-        : ''}`}
+    <button className={`ck tap ${t.urgency}`}
       onClick={onOpen} style={leagueStyle(t.id)}>
       <div className="ckhead">
         {/*
@@ -961,7 +998,6 @@ function LeagueCard({ t, onOpen, mark, close }: {
             aria-label={mark ? 'needs attention' : 'close call worth a look'}
           />
         )}
-        {end && <EndMark end={end} />}
         <SportMark sport="nfl" />
         <span className="cknm" title={t.label}>{t.label}</span>
         <span className="ckfmt">{t.format}</span>
@@ -1035,7 +1071,7 @@ function LeagueCard({ t, onOpen, mark, close }: {
         {/* Amber, like the dot it belongs to: a close call keeps the quiet
             urgency because it is not an instruction, but it is not the green
             of "nothing to do" either. */}
-        <span className={`ckpill ${end ?? t.urgency}${!mark && close ? ' close' : ''}`}>{t.action}</span>
+        <span className={`ckpill ${t.urgency}${!mark && close ? ' close' : ''}`}>{t.action}</span>
         {drafting && <span className="ckclock">{inWords(t.draft!.inMs)}</span>}
         <span className="cksp" />
         <span className="ckfresh">{t.blocked ?? freshWords(t.freshMs)}</span>
@@ -1065,18 +1101,29 @@ function SportMark({ sport }: { sport: 'nfl' | 'nba' }) {
 /**
  * How a season ended, in one mark.
  *
- * The four endings were four small outline chips in the same place, the same
- * size and the same weight, differing only in the words on them — so telling
- * a league you won from one you were cut out of meant reading. A glyph beside
- * the name is read before the name is, and these four are the ones worth
- * recognising without looking: there is nothing to do about any of them, and
- * one of them is a trophy.
+ * Drawn rather than typed. These were 🏆 ⏸ ✂ ✕ — four glyphs from four
+ * different emoji families, each rendered by whatever the platform happened
+ * to have, at whatever size and weight it liked. The pause in particular came
+ * out as two hairline bars that read as nothing at all. One stroke weight,
+ * one box, and the colour comes from the state around them.
  */
 const ENDINGS = {
-  won: { glyph: '🏆', label: 'Won' },
-  bye: { glyph: '⏸', label: 'On a bye' },
-  chopped: { glyph: '✂', label: 'Chopped' },
-  out: { glyph: '✕', label: 'Season over' },
+  won: {
+    label: 'Won',
+    path: <>
+      <path d="M8 4h8v4.5a4 4 0 0 1-8 0z" /><path d="M8 5.5H5.5a3 3 0 0 0 3 3" />
+      <path d="M16 5.5h2.5a3 3 0 0 1-3 3" /><path d="M12 12.5V17" /><path d="M9 19h6" />
+    </>,
+  },
+  bye: { label: 'On a bye', path: <><path d="M9 6v12" /><path d="M15 6v12" /></> },
+  chopped: {
+    label: 'Chopped',
+    path: <>
+      <circle cx="7" cy="17.8" r="2.2" /><circle cx="17" cy="17.8" r="2.2" />
+      <path d="M8.6 16.2 18 4" /><path d="M15.4 16.2 6 4" />
+    </>,
+  },
+  out: { label: 'Season over', path: <><path d="m6 6 12 12" /><path d="M18 6 6 18" /></> },
 } as const
 
 type Ending = keyof typeof ENDINGS
@@ -1088,8 +1135,14 @@ function endingOf(t: { chopped?: unknown; outcome?: Outcome | null }): Ending | 
 }
 
 function EndMark({ end }: { end: Ending }) {
-  const { glyph, label } = ENDINGS[end]
-  return <span className={`ckend ${end}`} title={label} aria-label={label}>{glyph}</span>
+  const { label, path } = ENDINGS[end]
+  return (
+    <svg className={`ckend ${end}`} viewBox="0 0 24 24" role="img" aria-label={label}
+         fill="none" stroke="currentColor" strokeWidth="1.7"
+         strokeLinecap="round" strokeLinejoin="round">
+      <title>{label}</title>{path}
+    </svg>
+  )
 }
 
 type SportFilter = 'All' | 'Football' | 'Basketball'
