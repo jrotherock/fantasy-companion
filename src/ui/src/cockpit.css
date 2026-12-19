@@ -1606,14 +1606,13 @@ a.ckswl:hover, a.ckswl:focus-visible {
  * Full width, so the fold reads as a list under the cards rather than as two
  * more columns of them.
  */
+.ckended { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem }
 .ckmini {
-  grid-column: 1 / -1;
   display: flex; align-items: center; gap: 0.55rem;
   padding: 0.5rem 0.75rem; margin: 0; position: relative;
   background: transparent; border: 1px solid var(--line); border-radius: 5px;
   color: inherit; text-align: left; text-decoration: none;
 }
-.ckmini + .ckmini { margin-top: -0.35rem }
 .ckmini:hover, .ckmini:focus-visible { border-color: var(--line); background: var(--surface); outline: none }
 .ckmini > .ckchev { position: static; margin-left: 0.1rem; color: var(--dim) }
 

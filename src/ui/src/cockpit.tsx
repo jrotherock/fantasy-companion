@@ -1115,7 +1115,7 @@ const ENDINGS = {
       <path d="M16 5.5h2.5a3 3 0 0 1-3 3" /><path d="M12 12.5V17" /><path d="M9 19h6" />
     </>,
   },
-  bye: { label: 'On a bye', path: <><path d="M9 6v12" /><path d="M15 6v12" /></> },
+  bye: { label: 'Bye', path: <><path d="M9 6v12" /><path d="M15 6v12" /></> },
   chopped: {
     label: 'Chopped',
     path: <>
@@ -1226,6 +1226,12 @@ function Now({ tiles, onOpen, onOpenNba, marks, closeCalls, nba = [], sport, set
   const things = need.reduce(
     (n, t) => n + (marks?.[t.id]?.count ?? 0) + (closeCalls?.[t.id] ?? 0), 0,
   ) || need.length
+  /*
+   * A season that is over leaves the grid. It keeps the order the server gave
+   * it, which already has these last, and it keeps football's own filter.
+   */
+  const playing = tiles.filter((t) => !endingOf(t))
+  const ended = tiles.filter((t) => endingOf(t))
   const next = tiles.map((t) => t.draft).filter((d): d is NonNullable<Tile['draft']> => !!d && d.inMs > 0)
     .sort((a, b) => a.inMs - b.inMs)[0]
   const both = tiles.length > 0 && nba.length > 0
@@ -1271,7 +1277,7 @@ function Now({ tiles, onOpen, onOpenNba, marks, closeCalls, nba = [], sport, set
       {both && <SportBar on={shown} set={setSport} need={needBy} />}
       <div className="ckgrid ckleagues">
         {/* Worst first across both sports; a basketball card goes ahead of football cards of the same urgency, since a daily lineup locks sooner. */}
-        {[...(shown === 'Basketball' ? [] : tiles).map((t) => ({ u: URGENCY.indexOf(t.urgency), el: (
+        {[...(shown === 'Basketball' ? [] : playing).map((t) => ({ u: URGENCY.indexOf(t.urgency), el: (
           <LeagueCard key={t.id} t={t} mark={marks?.[t.id]} close={closeCalls?.[t.id]}
                       onOpen={() => onOpen(t.id)} />
         ) })), ...(shown === 'Football' ? [] : nba).map((t) => ({ u: URGENCY.indexOf(t.urgency) - 0.5, el: <NbaCard key={t.id} t={t} onOpen={onOpenNba} /> }))]
@@ -1279,6 +1285,19 @@ function Now({ tiles, onOpen, onOpenNba, marks, closeCalls, nba = [], sport, set
           .sort((a, b) => a.u - b.u || a.i - b.i)
           .map((x) => x.el)}
       </div>
+      {/*
+        * Below the grid rather than in it, because the grid exists to make
+        * every card in a row the same height — `grid-auto-rows: 1fr` — and a
+        * one-line row put in there is stretched to the height of the tallest
+        * card beside it, which is the whole of what folding was for.
+        */}
+      {shown !== 'Basketball' && ended.length > 0 && (
+        <div className="ckended">
+          {ended.map((t) => (
+            <EndedRow key={t.id} t={t} end={endingOf(t)!} onOpen={() => onOpen(t.id)} />
+          ))}
+        </div>
+      )}
       {/* Football's cross-league exposure: football names, so not under the basketball filter. */}
       {shown !== 'Basketball' && <Exposure />}
     </>
